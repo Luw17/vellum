@@ -18,6 +18,7 @@ import {
   rollD20,
   rollSavingThrow,
   rollSkillCheck,
+  toggleAttuneItem,
   toggleEquipItem,
 } from "@vellum/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -389,6 +390,25 @@ export function App() {
     updateCharacterAndSync((prev) => ({
       ...prev,
       equipment: toggleEquipItem(prev.equipment ?? [], itemId),
+    }));
+  };
+
+  const handleToggleAttunement = (itemId: string): string | null => {
+    const res = toggleAttuneItem(character.equipment ?? [], itemId, effective.attunement.max);
+    if (res.error === "attunement_limit_reached") {
+      return `Limite de sintonização atingido (${effective.attunement.used}/${effective.attunement.max}). Desintonize outro item ou aumente o limite.`;
+    }
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      equipment: toggleAttuneItem(prev.equipment ?? [], itemId, effective.attunement.max).equipment,
+    }));
+    return null;
+  };
+
+  const handleUpdateMaxAttunements = (nextMax: number) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      maxAttunements: Math.max(1, Math.min(10, nextMax)),
     }));
   };
 
@@ -817,8 +837,11 @@ export function App() {
                 equipment={character.equipment ?? []}
                 catalogItems={itemCatalog.items}
                 strScore={effective.attributes.str?.score ?? 10}
+                attunement={effective.attunement}
                 currentUsername={auth.user?.username}
                 onToggleEquipment={handleToggleEquipment}
+                onToggleAttunement={handleToggleAttunement}
+                onUpdateMaxAttunements={handleUpdateMaxAttunements}
                 onRemoveEquipment={handleRemoveEquipment}
                 onAddEquipment={handleAddEquipment}
                 onCreateCatalogItem={itemCatalog.createItem}

@@ -9,6 +9,7 @@ import {
   computeEffectiveCharacter,
   createSequenceRng,
   rollSkillCheck,
+  toggleAttuneItem,
   toggleEquipItem,
 } from "../src/index.js";
 
@@ -111,7 +112,7 @@ describe("armor rules, DEX caps, STR requirement, stealth disadvantage, and slot
     expect(list.find((i) => i.id === "i-shield")?.equipped).toBe(true);
   });
 
-  it("enforces accessory slots (1 cloak, up to 2 rings) and cancels armor stealth disadvantage with Cloak of Elvenkind", () => {
+  it("allows unlimited accessories while enforcing attunement requirement and max attunement limit", () => {
     const plate = DND5E_STANDARD_ARMORS.find((a) => a.id === "dnd5e-armor-plate");
     const cloakElven = DND5E_STANDARD_ACCESSORIES.find((a) => a.id === "dnd5e-acc-cloak-elvenkind");
     const cloakProt = DND5E_STANDARD_ACCESSORIES.find((a) => a.id === "dnd5e-acc-cloak-protection");
@@ -123,35 +124,50 @@ describe("armor rules, DEX caps, STR requirement, stealth disadvantage, and slot
       throw new Error("Missing standard items");
     }
 
-    // 1. Cloak of Elvenkind cancels Plate's stealth disadvantage -> normal roll
+    // 1. Cloak of Elvenkind requires attunement: equipped WITHOUT attunement does NOT grant advantage yet
     const hero = createTestHero({ str: 16, dex: 14 });
     hero.equipment = [
-      catalogItemToEquipment(plate, { equipped: true }),
-      catalogItemToEquipment(cloakElven, { equipped: true }),
+      catalogItemToEquipment(plate, { equipped: true, instanceId: "p1" }),
+      catalogItemToEquipment(cloakElven, { equipped: true, attuned: false, instanceId: "c1" }),
     ];
-    const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, hero);
-    expect(eff.advantageTags).toContain("skill:stealth");
-    expect(eff.disadvantageTags).toContain("skill:stealth");
-    const stealthRoll = rollSkillCheck(eff, collectCharacterEffects(hero), "stealth", {
+    const effUnattuned = computeEffectiveCharacter(DND5E_BASE_RULESET, hero);
+    expect(effUnattuned.advantageTags).not.toContain("skill:stealth");
+    expect(effUnattuned.attunement).toEqual({ used: 0, max: 3 });
+
+    // Once attuned, Cloak of Elvenkind grants advantage and cancels Plate's stealth disadvantage
+    const attuneRes = toggleAttuneItem(hero.equipment, "c1", 3);
+    expect(attuneRes.error).toBeUndefined();
+    hero.equipment = attuneRes.equipment;
+    const effAttuned = computeEffectiveCharacter(DND5E_BASE_RULESET, hero);
+    expect(effAttuned.advantageTags).toContain("skill:stealth");
+    expect(effAttuned.attunement).toEqual({ used: 1, max: 3 });
+    const stealthRoll = rollSkillCheck(effAttuned, collectCharacterEffects(hero), "stealth", {
       rng: createSequenceRng([15]),
     });
     expect(stealthRoll.advantageUsed).toBe("normal");
     expect(stealthRoll.total).toBe(19);
 
-    // 2. Equipping a 2nd cloak replaces the 1st cloak, while up to 2 rings can be equipped simultaneously
+    // 2. Unlimited accessories can be equipped simultaneously (no slot limit), but attunement caps at 3
     let items = [
-      catalogItemToEquipment(cloakElven, { equipped: true, instanceId: "c1" }),
-      catalogItemToEquipment(cloakProt, { equipped: false, instanceId: "c2" }),
-      catalogItemToEquipment(ringProt, { equipped: true, instanceId: "r1" }),
-      catalogItemToEquipment(ringFire, { equipped: false, instanceId: "r2" }),
+      catalogItemToEquipment(cloakElven, { equipped: true, attuned: true, instanceId: "a1" }),
+      catalogItemToEquipment(cloakProt, { equipped: true, attuned: true, instanceId: "a2" }),
+      catalogItemToEquipment(ringProt, { equipped: true, attuned: true, instanceId: "a3" }),
+      catalogItemToEquipment(ringFire, { equipped: false, attuned: false, instanceId: "a4" }),
     ];
 
-    items = toggleEquipItem(items, "c2");
-    expect(items.find((i) => i.id === "c1")?.equipped).toBe(false);
-    expect(items.find((i) => i.id === "c2")?.equipped).toBe(true);
+    // Equipping 4th accessory succeeds without unequipping any other accessory
+    items = toggleEquipItem(items, "a4");
+    expect(items.every((i) => i.equipped)).toBe(true);
 
-    items = toggleEquipItem(items, "r2");
-    expect(items.find((i) => i.id === "r1")?.equipped).toBe(true);
-    expect(items.find((i) => i.id === "r2")?.equipped).toBe(true);
+    // Trying to attune a 4th item when maxAttunements=3 fails cleanly
+    const blocked = toggleAttuneItem(items, "a4", 3);
+    expect(blocked.error).toBe("attunement_limit_reached");
+    expect(blocked.equipment.find((i) => i.id === "a4")?.attuned).toBe(false);
+
+    // Unattuning a1 frees a slot so a4 can be attuned
+    const freed = toggleAttuneItem(items, "a1", 3);
+    const allowed = toggleAttuneItem(freed.equipment, "a4", 3);
+    expect(allowed.error).toBeUndefined();
+    expect(allowed.equipment.find((i) => i.id === "a4")?.attuned).toBe(true);
   });
 });

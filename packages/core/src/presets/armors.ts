@@ -59,11 +59,8 @@ export function buildArmorEffect(
 }
 
 /**
- * Toggles equip state while enforcing:
- * - 1 body armor (light/medium/heavy)
- * - 1 shield
- * - 1 accessory per named slot (cloak, boots, gloves, belt, head, amulet)
- * - up to 2 rings simultaneously
+ * Toggles equip state while enforcing only 1 body armor (light/medium/heavy) and 1 shield.
+ * Accessories (rings, amulets, cloaks, boots, etc.) have no slot limits.
  */
 export function toggleEquipItem(equipment: EquipmentItem[], itemId: string): EquipmentItem[] {
   const target = equipment.find((item) => item.id === itemId);
@@ -74,18 +71,6 @@ export function toggleEquipItem(equipment: EquipmentItem[], itemId: string): Equ
   const isBodyArmor =
     targetArmorType === "light" || targetArmorType === "medium" || targetArmorType === "heavy";
   const isShield = targetArmorType === "shield" || target.category === "shield";
-  const targetSlot = target.accessorySlot;
-
-  // For rings (max 2 equipped), find the oldest equipped ring to unequip if already at 2
-  let ringToUnequipId: string | null = null;
-  if (willEquip && targetSlot === "ring") {
-    const equippedRings = equipment.filter(
-      (i) => i.equipped && i.accessorySlot === "ring" && i.id !== itemId,
-    );
-    if (equippedRings.length >= 2) {
-      ringToUnequipId = equippedRings[equippedRings.length - 1]?.id ?? null;
-    }
-  }
 
   return equipment.map((item) => {
     if (item.id === itemId) {
@@ -104,24 +89,45 @@ export function toggleEquipItem(equipment: EquipmentItem[], itemId: string): Equ
     if (isShield && itemIsShield) {
       return { ...item, equipped: false };
     }
-    if (ringToUnequipId && item.id === ringToUnequipId) {
-      return { ...item, equipped: false };
-    }
-    if (
-      targetSlot &&
-      targetSlot !== "ring" &&
-      targetSlot !== "other" &&
-      item.accessorySlot === targetSlot
-    ) {
-      return { ...item, equipped: false };
-    }
     return item;
   });
 }
 
+export function countAttunedItems(equipment: EquipmentItem[]): number {
+  return equipment.filter((item) => item.requiresAttunement && item.attuned).length;
+}
+
+export function toggleAttuneItem(
+  equipment: EquipmentItem[],
+  itemId: string,
+  maxAttunements = 3,
+): { equipment: EquipmentItem[]; error?: "attunement_limit_reached" | "not_attunable" } {
+  const target = equipment.find((item) => item.id === itemId);
+  if (!target) return { equipment };
+  if (!target.requiresAttunement) {
+    return { equipment, error: "not_attunable" };
+  }
+
+  const willAttune = !target.attuned;
+  if (willAttune) {
+    const used = countAttunedItems(equipment);
+    if (used >= maxAttunements) {
+      return { equipment, error: "attunement_limit_reached" };
+    }
+  }
+
+  return {
+    equipment: equipment.map((item) =>
+      item.id === itemId
+        ? { ...item, attuned: willAttune, equipped: willAttune ? true : item.equipped }
+        : item,
+    ),
+  };
+}
+
 export function catalogItemToEquipment(
   catalogItem: CatalogItem,
-  options: { equipped?: boolean; instanceId?: string } = {},
+  options: { equipped?: boolean; attuned?: boolean; instanceId?: string } = {},
 ): EquipmentItem {
   return {
     id: options.instanceId ?? `eq-${catalogItem.id}-${Date.now().toString(36)}`,
@@ -129,6 +135,7 @@ export function catalogItemToEquipment(
     name: catalogItem.name,
     category: catalogItem.category,
     equipped: options.equipped ?? false,
+    attuned: options.attuned ?? false,
     rarity: catalogItem.rarity,
     accessorySlot: catalogItem.accessorySlot,
     requiresAttunement: catalogItem.requiresAttunement,

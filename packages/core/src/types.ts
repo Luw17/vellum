@@ -95,6 +95,7 @@ export interface EquipmentItem {
   name: string;
   category: EquipmentCategory;
   equipped: boolean;
+  attuned?: boolean;
   rarity?: ItemRarity;
   accessorySlot?: AccessorySlot;
   requiresAttunement?: boolean;
@@ -222,6 +223,7 @@ export interface BaseCharacter {
   };
   baseSpeed?: number;
   baseAcFormula?: string;
+  maxAttunements?: number;
   resources: ResourceState[];
   activeEffects: Effect[];
   equipment?: EquipmentItem[];
@@ -321,6 +323,10 @@ export interface EffectiveCharacter {
     speed: number;
     speedSteps: PipelineStep[];
     passivePerception: number;
+  };
+  attunement: {
+    used: number;
+    max: number;
   };
   hp: {
     current: number;

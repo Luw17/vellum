@@ -18,8 +18,11 @@ interface ArmorCatalogSectionProps {
   equipment: EquipmentItem[];
   catalogItems: CatalogItem[];
   strScore: number;
+  attunement: { used: number; max: number };
   currentUsername?: string;
   onToggleEquipment: (itemId: string) => void;
+  onToggleAttunement: (itemId: string) => string | null;
+  onUpdateMaxAttunements: (nextMax: number) => void;
   onRemoveEquipment: (itemId: string) => void;
   onAddEquipment: (item: EquipmentItem, equipImmediately?: boolean) => void;
   onCreateCatalogItem: (payload: CreateCustomItemPayload) => Promise<CatalogItem>;
@@ -100,8 +103,11 @@ export function ArmorCatalogSection({
   equipment,
   catalogItems,
   strScore,
+  attunement,
   currentUsername,
   onToggleEquipment,
+  onToggleAttunement,
+  onUpdateMaxAttunements,
   onRemoveEquipment,
   onAddEquipment,
   onCreateCatalogItem,
@@ -160,7 +166,6 @@ export function ArmorCatalogSection({
   const findReplacedItem = (candidate: {
     category: EquipmentCategory;
     armor?: ArmorSpec;
-    accessorySlot?: AccessorySlot;
     id?: string;
   }): EquipmentItem | undefined => {
     if (isBodyArmorType(candidate.armor?.armorType)) {
@@ -171,17 +176,14 @@ export function ArmorCatalogSection({
     if (candidate.armor?.armorType === "shield" || candidate.category === "shield") {
       return equippedShield && equippedShield.id !== candidate.id ? equippedShield : undefined;
     }
-    const slot = candidate.accessorySlot;
-    if (slot && slot !== "other") {
-      if (slot === "ring") {
-        const rings = equipment.filter(
-          (i) => i.equipped && i.accessorySlot === "ring" && i.id !== candidate.id,
-        );
-        return rings.length >= 2 ? rings[rings.length - 1] : undefined;
-      }
-      return equipment.find((i) => i.equipped && i.accessorySlot === slot && i.id !== candidate.id);
-    }
     return undefined;
+  };
+
+  const handleAttuneClick = (item: EquipmentItem) => {
+    const err = onToggleAttunement(item.id);
+    if (err) {
+      showNotice(err);
+    }
   };
 
   const handleToggleWithNotice = (item: EquipmentItem) => {
@@ -440,17 +442,46 @@ export function ArmorCatalogSection({
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* LEFT COLUMN (5 cols): Character's Inventory */}
         <div className="flex flex-col gap-3 rounded-2xl border border-stone-800 bg-stone-900/60 p-4 lg:col-span-5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <h2 className="text-xs font-bold uppercase tracking-wider text-stone-300">
                 Meus Equipamentos ({equipment.length})
               </h2>
-              <Tooltip content="Slots automáticos: 1 armadura corporal, 1 escudo, até 2 anéis e 1 acessório por slot (capa, botas, manoplas, amuleto, cinturão, cabeça).">
+              <Tooltip content="Sem limite de acessórios (anéis, colares, capas, etc.). Apenas armadura corporal e escudo são 1 por vez, e itens mágicos que exigem sintonização respeitam o limite de sintonização.">
                 <span className="cursor-help text-stone-500 hover:text-stone-300">
                   <InfoIcon />
                 </span>
               </Tooltip>
             </div>
+
+            {/* Attunement counter & configurable limit */}
+            <Tooltip
+              align="right"
+              content="Itens sintonizados (Attunement). Itens que exigem sintonização só ativam seus bônus enquanto estiverem equipados E sintonizados. Você pode ajustar o limite para regras da casa ou Artífices."
+            >
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px]">
+                <span className="font-semibold text-sky-300">✦ Sintonização</span>
+                <span className="font-mono font-bold text-stone-100">
+                  {attunement.used}/{attunement.max}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateMaxAttunements(Math.max(1, attunement.max - 1))}
+                  title="Diminuir limite de sintonização"
+                  className="ml-0.5 rounded bg-stone-900 px-1 font-mono text-stone-300 hover:bg-stone-800"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateMaxAttunements(Math.min(10, attunement.max + 1))}
+                  title="Aumentar limite de sintonização"
+                  className="rounded bg-stone-900 px-1 font-mono text-stone-300 hover:bg-stone-800"
+                >
+                  +
+                </button>
+              </div>
+            </Tooltip>
           </div>
 
           <div className="flex flex-col gap-2">
@@ -583,6 +614,28 @@ export function ArmorCatalogSection({
                               </div>
 
                               <div className="flex shrink-0 items-center gap-1">
+                                {item.requiresAttunement && (
+                                  <Tooltip
+                                    align="right"
+                                    content={
+                                      item.attuned
+                                        ? "Item sintonizado (bônus ativos). Clique para remover a sintonização."
+                                        : "Clique para sintonizar este item e ativar seus bônus mágicos."
+                                    }
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAttuneClick(item)}
+                                      className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                                        item.attuned
+                                          ? "bg-sky-400 text-stone-950 hover:bg-sky-300"
+                                          : "border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
+                                      }`}
+                                    >
+                                      {item.attuned ? "✦ Sint." : "✦ Sintonizar"}
+                                    </button>
+                                  </Tooltip>
+                                )}
                                 {item.category !== "gear" && (
                                   <button
                                     type="button"
@@ -606,6 +659,12 @@ export function ArmorCatalogSection({
                                 </button>
                               </div>
                             </div>
+
+                            {item.equipped && item.requiresAttunement && !item.attuned && (
+                              <p className="mt-1 text-[11px] font-medium text-sky-300">
+                                ✦ Requer sintonização para ativar os efeitos mágicos.
+                              </p>
+                            )}
 
                             {item.description && (
                               <p className="mt-1 text-[11px] text-stone-400">{item.description}</p>
@@ -1057,7 +1116,7 @@ export function ArmorCatalogSection({
                         onChange={(e) => setAccessorySlot(e.target.value as AccessorySlot)}
                         className="w-full rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 text-xs text-stone-200"
                       >
-                        <option value="ring">Anel (máx 2)</option>
+                        <option value="ring">Anel</option>
                         <option value="amulet">Amuleto</option>
                         <option value="cloak">Capa</option>
                         <option value="boots">Botas</option>

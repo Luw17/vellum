@@ -1,6 +1,6 @@
 import { evaluateFormula } from "./formula/evaluator.js";
 import { runModifierPipeline } from "./pipeline.js";
-import { buildArmorEffect } from "./presets/armors.js";
+import { buildArmorEffect, countAttunedItems } from "./presets/armors.js";
 import type {
   BaseCharacter,
   ClassDefinition,
@@ -41,9 +41,10 @@ export function collectCharacterEffects(
     }
   }
 
-  // 2. Effects from equipped items (including data-driven armor/shield effects)
+  // 2. Effects from equipped items (items requiring attunement only apply effects when attuned)
   for (const item of base.equipment ?? []) {
     if (!item.equipped) continue;
+    if (item.requiresAttunement && !item.attuned) continue;
     const armorEff = buildArmorEffect(item);
     if (armorEff) {
       collected.push(armorEff);
@@ -304,6 +305,17 @@ export function computeEffectiveCharacter(
     }
   }
 
+  const attunementMaxResult = runModifierPipeline({
+    target: "combat:attunement_max",
+    baseFormula: String(base.maxAttunements ?? 3),
+    baseLabel: "Limite de Sintonização",
+    tags: ["attunement"],
+    effects: allEffects,
+    context: variables,
+  });
+  const attunementMax = Math.max(0, Math.floor(attunementMaxResult.total));
+  const attunementUsed = countAttunedItems(base.equipment ?? []);
+
   return {
     id: base.id,
     name: base.name,
@@ -322,6 +334,10 @@ export function computeEffectiveCharacter(
       speed: Math.floor(speedResult.total),
       speedSteps: speedResult.steps,
       passivePerception,
+    },
+    attunement: {
+      used: attunementUsed,
+      max: attunementMax,
     },
     hp: {
       current: base.hp.current,
