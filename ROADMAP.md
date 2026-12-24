@@ -71,19 +71,19 @@ Objetivo: dar ritmo ao combate e automatizar o controle de efeitos temporários.
 
 ---
 
-## Fase 5 — Mobile-First, PWA e Polimento (Próxima)
+## Fase 5 — Mobile-First, PWA e Polimento (Concluída)
 
 Objetivo: garantir que jogar pelo celular seja tão fluido quanto no computador.
 
-- [ ] Layout **Mobile-First** com barra de status fixa no topo (HP/Recursos/Turno) e abas inferiores (`Combate`, `Ficha`, `Buffs/Itens`, `Sala/Chat`)
-- [ ] **Rolagem em 1 Toque:** atalhos grandes para ações favoritas sem precisar navegar por menus
-- [ ] Configuração completa de **PWA** (instalável na tela inicial do celular, ícone, tela cheia)
-- [ ] **Otimização de Rede e Renderização:** tráfego exclusivo por eventos/deltas no WebSocket e isolamento de estado entre Sala e Ficha
-- [ ] Polimento visual, acessibilidade e feedback tátil/sonoro opcional (sutil) para rolagens e mudança de turno
+- [x] Layout **Mobile-First** com barra de status fixa no topo (HP/Recursos/Turno) e abas inferiores (`Combate`, `Ficha`, `Buffs/Itens`, `Sala/Chat`)
+- [x] **Rolagem em 1 Toque:** atalhos grandes para ações favoritas sem precisar navegar por menus
+- [x] Configuração completa de **PWA** (instalável na tela inicial do celular, ícone, tela cheia)
+- [x] **Otimização de Rede e Renderização:** tráfego exclusivo por eventos/deltas no WebSocket e isolamento de estado entre Sala e Ficha
+- [x] Polimento visual, acessibilidade e feedback tátil/sonoro opcional (sutil) para rolagens e mudança de turno
 
 ---
 
-## Fase 6 — Servidor MCP do Vellum (Integração com Agentes IA)
+## Fase 6 — Servidor MCP do Vellum (Integração com Agentes IA) (Próxima)
 
 Objetivo: expor a conta e as fichas do usuário via **Model Context Protocol (MCP)** para que um assistente IA consiga ler, criar e editar fichas, classes, habilidades, itens e buffs diretamente no Vellum.
 

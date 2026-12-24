@@ -33,6 +33,7 @@ import { StatusHeader } from "./components/StatusHeader.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useRoomSocket } from "./hooks/useRoomSocket.js";
 import type { MobileTab, RollFeedEntry } from "./types.js";
+import { hapticCritical, hapticTap, hapticTurn } from "./utils/haptics.js";
 
 const STORAGE_KEY_CHAR = "vellum:v1:character";
 const STORAGE_KEY_CLASSES = "vellum:v1:classes";
@@ -121,8 +122,11 @@ export function App() {
 
   const handleRoomFeedEvent = useCallback((event: RollFeedEntry) => {
     setFeed((prev) => [event, ...prev.slice(0, 99)]);
-    if (event.kind === "roll" && event.result?.isCritical && event.subtitle === "Ataque") {
-      setCritDamageMode(true);
+    if (event.kind === "roll" && event.result?.isCritical) {
+      hapticCritical();
+      if (event.subtitle === "Ataque") {
+        setCritDamageMode(true);
+      }
     }
   }, []);
 
@@ -140,6 +144,16 @@ export function App() {
 
   const isGm = room.session?.role === "gm";
   const effectiveCatalog = room.roomClassCatalog ?? classCatalog;
+
+  const activeTurnActorId = room.combat.active
+    ? room.combat.entries[room.combat.turnIndex]?.characterId
+    : undefined;
+
+  useEffect(() => {
+    if (activeTurnActorId && activeTurnActorId === character.id) {
+      hapticTurn();
+    }
+  }, [activeTurnActorId, character.id]);
 
   useEffect(() => {
     if (!isGm) {
@@ -369,6 +383,7 @@ export function App() {
 
   // Roll handlers: authoritative on server when in a room, local fallback in solo mode
   const handleRollAttack = (action: ActionDefinition) => {
+    hapticTap();
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -389,6 +404,7 @@ export function App() {
   };
 
   const handleRollDamage = (action: ActionDefinition) => {
+    hapticTap();
     const isCrit = critDamageMode;
     setCritDamageMode(false);
     if (room.isConnected) {
@@ -891,7 +907,7 @@ export function App() {
           </main>
 
           {/* Mobile Bottom Navigation Bar */}
-          <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-800 bg-stone-950/95 px-2 py-2 backdrop-blur lg:hidden">
+          <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-800 bg-stone-950/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
             <div className={`mx-auto grid max-w-md gap-1 ${isGm ? "grid-cols-5" : "grid-cols-4"}`}>
               {(
                 [

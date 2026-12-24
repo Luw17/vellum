@@ -8,6 +8,14 @@ if (!rootElement) {
   throw new Error("Root element #root not found");
 }
 
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Service worker registration is best-effort
+    });
+  });
+}
+
 createRoot(rootElement).render(
   <StrictMode>
     <App />
