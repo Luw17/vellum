@@ -1,0 +1,24 @@
+{
+  "name": "vellum",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @vellum/api dev",
+    "dev:web": "pnpm --filter @vellum/web dev",
+    "build": "pnpm --filter @vellum/core build && pnpm -r --filter '!@vellum/core' build",
+    "typecheck": "pnpm --filter @vellum/core typecheck && pnpm -r --filter '!@vellum/core' typecheck",
+    "test": "pnpm -r test",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
