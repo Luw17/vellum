@@ -1,0 +1,255 @@
+import {
+  type ActionDefinition,
+  type AdvantageMode,
+  type EffectiveCharacter,
+  evaluateFormula,
+} from "@vellum/core";
+import { formatSigned } from "../types.js";
+
+interface CombatPanelProps {
+  effective: EffectiveCharacter;
+  actions: ActionDefinition[];
+  advantage: AdvantageMode;
+  situationalFormula: string;
+  critDamageMode: boolean;
+  onChangeAdvantage: (mode: AdvantageMode) => void;
+  onChangeSituational: (formula: string) => void;
+  onToggleCritDamage: () => void;
+  onRollAttack: (action: ActionDefinition) => void;
+  onRollDamage: (action: ActionDefinition) => void;
+  onRollInitiative: () => void;
+  onRollSkill: (skillId: string) => void;
+  onToggleResourcePip: (resourceId: string, nextCurrent: number) => void;
+}
+
+export function CombatPanel({
+  effective,
+  actions,
+  advantage,
+  situationalFormula,
+  critDamageMode,
+  onChangeAdvantage,
+  onChangeSituational,
+  onToggleCritDamage,
+  onRollAttack,
+  onRollDamage,
+  onRollInitiative,
+  onRollSkill,
+  onToggleResourcePip,
+}: CombatPanelProps) {
+  const resources = Object.values(effective.resources);
+
+  const previewAttackBonus = (action: ActionDefinition): string => {
+    if (!action.attackBonusFormula) return "+0";
+    try {
+      const val = Math.floor(
+        evaluateFormula(action.attackBonusFormula, { context: effective.variables }).total,
+      );
+      return formatSigned(val);
+    } catch {
+      return action.attackBonusFormula;
+    }
+  };
+
+  return (
+    <section className="flex flex-col gap-4">
+      {/* Regra 80/20: Advantage/Disadvantage + Situational Modifier */}
+      <div className="rounded-2xl border border-stone-800 bg-stone-900/70 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-stone-950 p-1">
+            {(
+              [
+                { id: "normal", label: "Normal" },
+                { id: "advantage", label: "Vant." },
+                { id: "disadvantage", label: "Desv." },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChangeAdvantage(opt.id)}
+                className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
+                  advantage === opt.id
+                    ? opt.id === "advantage"
+                      ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                      : opt.id === "disadvantage"
+                        ? "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40"
+                        : "bg-stone-800 text-stone-100"
+                    : "text-stone-400 hover:text-stone-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={situationalFormula}
+              onChange={(e) => onChangeSituational(e.target.value)}
+              placeholder="+2 ou -1d4"
+              aria-label="Modificador situacional"
+              className="w-28 rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
+            />
+            {situationalFormula && (
+              <button
+                type="button"
+                onClick={() => onChangeSituational("")}
+                className="rounded-lg bg-stone-800 px-2 py-1.5 text-xs text-stone-400 hover:text-stone-200"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 1-Tap Actions */}
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+            Ações Rápidas (1 toque)
+          </h2>
+          <button
+            type="button"
+            onClick={onToggleCritDamage}
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+              critDamageMode
+                ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/50"
+                : "bg-stone-900 text-stone-400 ring-1 ring-stone-800 hover:text-stone-200"
+            }`}
+          >
+            {critDamageMode ? "Dano Crítico ON (2× dados)" : "Crítico Manual"}
+          </button>
+        </div>
+
+        {actions.map((action) => (
+          <div
+            key={action.id}
+            className="flex items-stretch gap-2 rounded-2xl border border-stone-800 bg-stone-900/80 p-2.5"
+          >
+            <button
+              type="button"
+              onClick={() => onRollAttack(action)}
+              className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/70 px-3 py-2.5 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-stone-100">{action.name}</span>
+                <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-sm font-bold text-amber-300">
+                  {previewAttackBonus(action)}
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
+                <span>
+                  {action.damageFormula} {action.damageType}
+                </span>
+                {action.criticalThreshold && action.criticalThreshold < 20 && (
+                  <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
+                    Crit {action.criticalThreshold}–20
+                  </span>
+                )}
+              </div>
+            </button>
+
+            {action.damageFormula && (
+              <button
+                type="button"
+                onClick={() => onRollDamage(action)}
+                className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
+                  critDamageMode
+                    ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                }`}
+              >
+                <span className="text-[10px] uppercase tracking-wider opacity-80">
+                  {critDamageMode ? "Crit" : "Dano"}
+                </span>
+                <span className="mt-0.5 font-mono text-xs">
+                  {action.damageFormula.split(" ")[0]}
+                </span>
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Resources */}
+      {resources.length > 0 && (
+        <div className="rounded-2xl border border-stone-800 bg-stone-900/70 p-3">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">Recursos</h2>
+          <div className="mt-2.5 flex flex-col gap-2.5">
+            {resources.map((res) => (
+              <div key={res.id} className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium text-stone-200">{res.name}</div>
+                  <div className="text-[11px] text-stone-500">
+                    {res.current}/{res.max} •{" "}
+                    {res.resetOn === "short_rest" ? "Desc. Curto" : "Desc. Longo"}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {Array.from({ length: Math.min(res.max, 10) }).map((_, idx) => {
+                    const filled = idx < res.current;
+                    return (
+                      <button
+                        key={`${res.id}-pip-${idx}`}
+                        type="button"
+                        aria-label={`${res.name} ${idx + 1}`}
+                        onClick={() => onToggleResourcePip(res.id, filled ? idx : idx + 1)}
+                        className={`h-6 w-6 rounded-full border transition ${
+                          filled
+                            ? "border-amber-400 bg-amber-400/80 shadow-sm shadow-amber-500/30"
+                            : "border-stone-700 bg-stone-950 hover:border-stone-500"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Quick Checks */}
+      <div className="flex flex-col gap-2">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+          Testes Rápidos
+        </h2>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={onRollInitiative}
+            className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2.5 text-center transition hover:border-amber-500/40 hover:bg-stone-800"
+          >
+            <div className="text-[11px] text-stone-400">Iniciativa</div>
+            <div className="font-mono text-sm font-bold text-stone-100">
+              {formatSigned(effective.combat.initiative)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onRollSkill("perception")}
+            className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2.5 text-center transition hover:border-amber-500/40 hover:bg-stone-800"
+          >
+            <div className="text-[11px] text-stone-400">Percepção</div>
+            <div className="font-mono text-sm font-bold text-stone-100">
+              {formatSigned(effective.skills.perception?.bonus ?? 0)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onRollSkill("athletics")}
+            className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2.5 text-center transition hover:border-amber-500/40 hover:bg-stone-800"
+          >
+            <div className="text-[11px] text-stone-400">Atletismo</div>
+            <div className="font-mono text-sm font-bold text-stone-100">
+              {formatSigned(effective.skills.athletics?.bonus ?? 0)}
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
