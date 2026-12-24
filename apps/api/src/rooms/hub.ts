@@ -1,0 +1,738 @@
+import {
+  type BaseCharacter,
+  DND5E_BASE_RULESET,
+  type Effect,
+  type RollResult,
+  STARTER_NPC_TEMPLATES,
+  advanceCombatTurn,
+  applyAssistedDamage,
+  collectCharacterEffects,
+  computeEffectiveCharacter,
+  createInitialCombatState,
+  createNpcCharacter,
+  evaluateEffectHooks,
+  evaluateFormula,
+  rollActionAttack,
+  rollActionDamage,
+  rollD20,
+  rollSavingThrow,
+  rollSkillCheck,
+  sortCombatEntries,
+  tickEffectsDuration,
+} from "@vellum/core";
+import {
+  type ClientMessage,
+  type ParticipantRole,
+  type RoomFeedEvent,
+  type RoomParticipant,
+  type ServerMessage,
+  clientMessageSchema,
+} from "./protocol.js";
+import type { RoomStore } from "./store.js";
+
+export interface RoomSocket {
+  readyState?: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
+}
+
+interface ActiveConnection {
+  clientId: string;
+  name: string;
+  role: ParticipantRole;
+  characterId?: string;
+  socket: RoomSocket;
+}
+
+function nowTimeLabel(): string {
+  return new Date().toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+function makeEventId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export class RoomHub {
+  private connectionsByRoom = new Map<string, Map<string, ActiveConnection>>();
+
+  constructor(private readonly store: RoomStore) {}
+
+  private getRoomMap(code: string): Map<string, ActiveConnection> {
+    const key = code.toUpperCase();
+    let map = this.connectionsByRoom.get(key);
+    if (!map) {
+      map = new Map();
+      this.connectionsByRoom.set(key, map);
+    }
+    return map;
+  }
+
+  private listParticipants(code: string): RoomParticipant[] {
+    const map = this.connectionsByRoom.get(code.toUpperCase());
+    if (!map) return [];
+    return Array.from(map.values()).map((conn) => ({
+      clientId: conn.clientId,
+      name: conn.name,
+      role: conn.role,
+      characterId: conn.characterId,
+      online: conn.socket.readyState === undefined || conn.socket.readyState === 1,
+    }));
+  }
+
+  private send(socket: RoomSocket, msg: ServerMessage): void {
+    if (socket.readyState === undefined || socket.readyState === 1) {
+      socket.send(JSON.stringify(msg));
+    }
+  }
+
+  private broadcast(
+    code: string,
+    msg: ServerMessage,
+    filter?: (conn: ActiveConnection) => boolean,
+  ): void {
+    const map = this.connectionsByRoom.get(code.toUpperCase());
+    if (!map) return;
+    const payload = JSON.stringify(msg);
+    for (const conn of map.values()) {
+      if (conn.socket.readyState !== undefined && conn.socket.readyState !== 1) continue;
+      if (filter && !filter(conn)) continue;
+      conn.socket.send(payload);
+    }
+  }
+
+  join(
+    code: string,
+    socket: RoomSocket,
+    info: { clientId: string; name: string; role: ParticipantRole },
+  ): void {
+    const room = this.store.getRoom(code);
+    if (!room) {
+      this.send(socket, { type: "error", message: `Sala "${code}" não encontrada.` });
+      socket.close(4004, "Room not found");
+      return;
+    }
+
+    const roomKey = room.code;
+    const roomConns = this.getRoomMap(roomKey);
+    const conn: ActiveConnection = {
+      clientId: info.clientId,
+      name: info.name,
+      role: info.role,
+      socket,
+    };
+    roomConns.set(info.clientId, conn);
+
+    // Filter hidden GM rolls from non-GM participants in initial snapshot
+    const visibleFeed = info.role === "gm" ? room.feed : room.feed.filter((item) => !item.hidden);
+
+    this.send(socket, {
+      type: "room_snapshot",
+      room: {
+        code: room.code,
+        name: room.name,
+        characters: room.characters,
+        npcIds: room.npcIds,
+        classCatalog: room.classCatalog,
+        combat: room.combat,
+        feed: visibleFeed,
+      },
+      participants: this.listParticipants(roomKey),
+    });
+
+    this.broadcast(roomKey, {
+      type: "presence_update",
+      participants: this.listParticipants(roomKey),
+    });
+
+    socket.on("message", (raw: unknown) => {
+      try {
+        const text = typeof raw === "string" ? raw : String(raw);
+        const parsedJson: unknown = JSON.parse(text);
+        const parsed = clientMessageSchema.safeParse(parsedJson);
+        if (!parsed.success) {
+          this.send(socket, { type: "error", message: "Payload de evento inválido." });
+          return;
+        }
+        this.handleMessage(roomKey, conn, parsed.data);
+      } catch (err) {
+        this.send(socket, {
+          type: "error",
+          message: err instanceof Error ? err.message : "Erro ao processar mensagem.",
+        });
+      }
+    });
+
+    socket.on("close", () => {
+      const current = roomConns.get(info.clientId);
+      if (current?.socket === socket) {
+        roomConns.delete(info.clientId);
+      }
+      this.broadcast(roomKey, {
+        type: "presence_update",
+        participants: this.listParticipants(roomKey),
+      });
+    });
+  }
+
+  private handleMessage(roomCode: string, conn: ActiveConnection, msg: ClientMessage): void {
+    const room = this.store.getRoom(roomCode);
+    if (!room) return;
+
+    switch (msg.type) {
+      case "sync_character": {
+        const character = msg.character as unknown as BaseCharacter;
+        if (!character || typeof character.id !== "string" || !character.id) {
+          this.send(conn.socket, { type: "error", message: "Personagem inválido." });
+          return;
+        }
+        room.characters[character.id] = character;
+        conn.characterId = character.id;
+        this.store.save();
+
+        this.broadcast(roomCode, { type: "character_updated", character });
+        this.broadcast(roomCode, {
+          type: "presence_update",
+          participants: this.listParticipants(roomCode),
+        });
+        return;
+      }
+
+      case "update_hp": {
+        const target = room.characters[msg.characterId];
+        if (!target) {
+          this.send(conn.socket, { type: "error", message: "Personagem não encontrado na sala." });
+          return;
+        }
+        target.hp.current = msg.current;
+        target.hp.temp = msg.temp;
+        this.store.save();
+
+        // Delta-only broadcast: never resend the entire sheet for HP updates
+        this.broadcast(roomCode, {
+          type: "character_hp_delta",
+          characterId: msg.characterId,
+          current: msg.current,
+          temp: msg.temp,
+        });
+        return;
+      }
+
+      case "chat_message": {
+        const event: RoomFeedEvent = {
+          id: makeEventId(),
+          timestamp: nowTimeLabel(),
+          kind: "chat",
+          senderName: conn.name,
+          senderRole: conn.role,
+          message: msg.message,
+        };
+        this.store.appendFeed(roomCode, event);
+        this.broadcast(roomCode, { type: "feed_event", event });
+        return;
+      }
+
+      case "gm_toggle_effect": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode alterar buffs de outros personagens.",
+          });
+          return;
+        }
+        const target = room.characters[msg.characterId];
+        if (!target) return;
+        target.activeEffects = target.activeEffects.map((e) =>
+          e.id === msg.effectId ? { ...e, enabled: !e.enabled } : e,
+        );
+        this.store.save();
+        this.broadcast(roomCode, { type: "character_updated", character: target });
+        return;
+      }
+
+      case "gm_add_effect": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode aplicar buffs em outros personagens.",
+          });
+          return;
+        }
+        const target = room.characters[msg.characterId];
+        if (!target) return;
+        const effect = msg.effect as unknown as Effect;
+        target.activeEffects = [effect, ...target.activeEffects];
+        this.store.save();
+        this.broadcast(roomCode, { type: "character_updated", character: target });
+        return;
+      }
+
+      case "gm_remove_effect": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode remover buffs de outros personagens.",
+          });
+          return;
+        }
+        const target = room.characters[msg.characterId];
+        if (!target) return;
+        target.activeEffects = target.activeEffects.filter((e) => e.id !== msg.effectId);
+        this.store.save();
+        this.broadcast(roomCode, { type: "character_updated", character: target });
+        return;
+      }
+
+      case "gm_start_combat": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode iniciar combate.",
+          });
+          return;
+        }
+        const npcSet = new Set(room.npcIds);
+        const entries = Object.values(room.characters).map((char) => {
+          const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
+            classCatalog: room.classCatalog,
+          });
+          const initRoll = rollD20({
+            label: "Iniciativa",
+            target: "roll:initiative",
+            baseBonusFormula: String(eff.combat.initiative),
+            tags: ["initiative"],
+            context: eff.variables,
+          });
+          return {
+            characterId: char.id,
+            name: char.name,
+            kind: npcSet.has(char.id) ? ("npc" as const) : ("player" as const),
+            initiative: initRoll.total,
+          };
+        });
+        room.combat = {
+          active: true,
+          round: 1,
+          turnIndex: 0,
+          entries: sortCombatEntries(entries),
+        };
+        this.store.save();
+        this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+
+        const sysEvent: RoomFeedEvent = {
+          id: makeEventId(),
+          timestamp: nowTimeLabel(),
+          kind: "system",
+          senderName: "Combate",
+          senderRole: "gm",
+          message: `Combate iniciado — Rodada 1 (${room.combat.entries.length} combatentes).`,
+        };
+        this.store.appendFeed(roomCode, sysEvent);
+        this.broadcast(roomCode, { type: "feed_event", event: sysEvent });
+        return;
+      }
+
+      case "gm_end_combat": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode encerrar combate.",
+          });
+          return;
+        }
+        room.combat = createInitialCombatState();
+        this.store.save();
+        this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        const sysEvent: RoomFeedEvent = {
+          id: makeEventId(),
+          timestamp: nowTimeLabel(),
+          kind: "system",
+          senderName: "Combate",
+          senderRole: "gm",
+          message: "Combate encerrado.",
+        };
+        this.store.appendFeed(roomCode, sysEvent);
+        this.broadcast(roomCode, { type: "feed_event", event: sysEvent });
+        return;
+      }
+
+      case "gm_set_initiative": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode ajustar iniciativa.",
+          });
+          return;
+        }
+        const char = room.characters[msg.characterId];
+        if (!char) return;
+        const npcSet = new Set(room.npcIds);
+        const filtered = room.combat.entries.filter((e) => e.characterId !== msg.characterId);
+        filtered.push({
+          characterId: char.id,
+          name: char.name,
+          kind: npcSet.has(char.id) ? "npc" : "player",
+          initiative: msg.initiative,
+        });
+        room.combat.entries = sortCombatEntries(filtered);
+        this.store.save();
+        this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        return;
+      }
+
+      case "gm_next_turn": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode avançar turnos.",
+          });
+          return;
+        }
+        const { nextState, newRoundStarted, previousActorId, currentActorId } = advanceCombatTurn(
+          room.combat,
+        );
+        room.combat = nextState;
+
+        if (previousActorId && room.characters[previousActorId]) {
+          const prevChar = room.characters[previousActorId];
+          if (prevChar) {
+            const ticked = tickEffectsDuration(prevChar.activeEffects, "turn");
+            if (ticked.expiredNames.length > 0 || ticked.activeEffects !== prevChar.activeEffects) {
+              prevChar.activeEffects = ticked.activeEffects;
+              this.broadcast(roomCode, { type: "character_updated", character: prevChar });
+              if (ticked.expiredNames.length > 0) {
+                const expEvent: RoomFeedEvent = {
+                  id: makeEventId(),
+                  timestamp: nowTimeLabel(),
+                  kind: "system",
+                  senderName: "Efeitos",
+                  senderRole: "gm",
+                  message: `${prevChar.name}: expirou ${ticked.expiredNames.join(", ")}.`,
+                };
+                this.store.appendFeed(roomCode, expEvent);
+                this.broadcast(roomCode, { type: "feed_event", event: expEvent });
+              }
+            }
+          }
+        }
+
+        if (newRoundStarted) {
+          for (const char of Object.values(room.characters)) {
+            const ticked = tickEffectsDuration(char.activeEffects, "round");
+            if (ticked.expiredNames.length > 0 || ticked.activeEffects !== char.activeEffects) {
+              char.activeEffects = ticked.activeEffects;
+              this.broadcast(roomCode, { type: "character_updated", character: char });
+              if (ticked.expiredNames.length > 0) {
+                const expEvent: RoomFeedEvent = {
+                  id: makeEventId(),
+                  timestamp: nowTimeLabel(),
+                  kind: "system",
+                  senderName: "Efeitos",
+                  senderRole: "gm",
+                  message: `${char.name}: expirou ${ticked.expiredNames.join(", ")}.`,
+                };
+                this.store.appendFeed(roomCode, expEvent);
+                this.broadcast(roomCode, { type: "feed_event", event: expEvent });
+              }
+            }
+          }
+        }
+
+        if (currentActorId && room.characters[currentActorId]) {
+          const actor = room.characters[currentActorId];
+          if (actor) {
+            const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, actor, {
+              classCatalog: room.classCatalog,
+            });
+            const hooks = evaluateEffectHooks("onTurnStart", actor.activeEffects, eff.variables);
+            for (const h of hooks) {
+              if (h.kind === "damage") {
+                const applied = applyAssistedDamage(eff, h.amount, h.damageType ?? "force");
+                actor.hp.current = applied.nextHp.current;
+                actor.hp.temp = applied.nextHp.temp;
+                this.broadcast(roomCode, {
+                  type: "character_hp_delta",
+                  characterId: actor.id,
+                  current: actor.hp.current,
+                  temp: actor.hp.temp,
+                });
+                const hookEvent: RoomFeedEvent = {
+                  id: makeEventId(),
+                  timestamp: nowTimeLabel(),
+                  kind: "system",
+                  senderName: h.effectName,
+                  senderRole: "gm",
+                  message: `${actor.name} sofreu ${applied.finalDamage} de dano (${h.label}).`,
+                };
+                this.store.appendFeed(roomCode, hookEvent);
+                this.broadcast(roomCode, { type: "feed_event", event: hookEvent });
+              } else if (h.kind === "heal") {
+                actor.hp.current = Math.min(eff.hp.max, actor.hp.current + h.amount);
+                this.broadcast(roomCode, {
+                  type: "character_hp_delta",
+                  characterId: actor.id,
+                  current: actor.hp.current,
+                  temp: actor.hp.temp,
+                });
+                const hookEvent: RoomFeedEvent = {
+                  id: makeEventId(),
+                  timestamp: nowTimeLabel(),
+                  kind: "system",
+                  senderName: h.effectName,
+                  senderRole: "gm",
+                  message: `${actor.name} recuperou ${h.amount} HP (${h.label}).`,
+                };
+                this.store.appendFeed(roomCode, hookEvent);
+                this.broadcast(roomCode, { type: "feed_event", event: hookEvent });
+              }
+            }
+          }
+        }
+
+        this.store.save();
+        this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        return;
+      }
+
+      case "gm_spawn_npc": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, { type: "error", message: "Apenas o Mestre pode criar NPCs." });
+          return;
+        }
+        const template = msg.templateId ? STARTER_NPC_TEMPLATES[msg.templateId] : undefined;
+        const npcId = `npc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+        const countSame = room.npcIds.length + 1;
+        const npc = createNpcCharacter({
+          id: npcId,
+          name: msg.name ?? (template ? `${template.name} #${countSame}` : `Inimigo #${countSame}`),
+          hp: msg.hp ?? template?.hp ?? 12,
+          ac: msg.ac ?? template?.ac ?? 13,
+          dexScore: template?.dexScore ?? 12,
+          attackName: template?.attackName,
+          attackBonus: template?.attackBonus,
+          damageFormula: template?.damageFormula,
+          damageType: template?.damageType,
+        });
+        room.characters[npc.id] = npc;
+        room.npcIds.push(npc.id);
+
+        if (room.combat.active) {
+          const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, npc);
+          const init = rollD20({
+            label: "Iniciativa",
+            target: "roll:initiative",
+            baseBonusFormula: String(eff.combat.initiative),
+          });
+          room.combat.entries = sortCombatEntries([
+            ...room.combat.entries,
+            { characterId: npc.id, name: npc.name, kind: "npc", initiative: init.total },
+          ]);
+          this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        }
+
+        this.store.save();
+        this.broadcast(roomCode, { type: "character_updated", character: npc });
+        return;
+      }
+
+      case "gm_remove_npc": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, { type: "error", message: "Apenas o Mestre pode remover NPCs." });
+          return;
+        }
+        delete room.characters[msg.characterId];
+        room.npcIds = room.npcIds.filter((id) => id !== msg.characterId);
+        room.combat.entries = room.combat.entries.filter((e) => e.characterId !== msg.characterId);
+        if (room.combat.turnIndex >= room.combat.entries.length) {
+          room.combat.turnIndex = 0;
+        }
+        this.store.save();
+        this.broadcast(roomCode, { type: "character_removed", characterId: msg.characterId });
+        this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        return;
+      }
+
+      case "gm_apply_damage": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode aplicar dano assistido.",
+          });
+          return;
+        }
+        const target = room.characters[msg.characterId];
+        if (!target) return;
+        const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, target, {
+          classCatalog: room.classCatalog,
+        });
+        const applied = applyAssistedDamage(eff, msg.amount, msg.damageType);
+        target.hp.current = applied.nextHp.current;
+        target.hp.temp = applied.nextHp.temp;
+        this.store.save();
+
+        this.broadcast(roomCode, {
+          type: "character_hp_delta",
+          characterId: target.id,
+          current: target.hp.current,
+          temp: target.hp.temp,
+        });
+
+        const dmgEvent: RoomFeedEvent = {
+          id: makeEventId(),
+          timestamp: nowTimeLabel(),
+          kind: "system",
+          senderName: "Dano",
+          senderRole: "gm",
+          message: `${target.name} recebeu ${applied.finalDamage} de dano ${msg.damageType}${
+            applied.finalDamage !== applied.rawDamage ? ` (bruto ${applied.rawDamage})` : ""
+          }${applied.tempAbsorbed > 0 ? ` • ${applied.tempAbsorbed} absorvido por Temp HP` : ""}.`,
+        };
+        this.store.appendFeed(roomCode, dmgEvent);
+        this.broadcast(roomCode, { type: "feed_event", event: dmgEvent });
+        return;
+      }
+
+      case "roll_request": {
+        const hidden = Boolean(msg.hidden && conn.role === "gm");
+        const character = msg.characterId ? room.characters[msg.characterId] : undefined;
+        const effective = character
+          ? computeEffectiveCharacter(DND5E_BASE_RULESET, character, {
+              classCatalog: room.classCatalog,
+            })
+          : undefined;
+        const allEffects = character ? collectCharacterEffects(character, room.classCatalog) : [];
+
+        let title = "Rolagem";
+        let subtitle: string | undefined;
+        let result: RollResult;
+
+        if (msg.kind === "formula") {
+          const expr = msg.expression?.trim();
+          if (!expr) {
+            this.send(conn.socket, { type: "error", message: "Fórmula vazia." });
+            return;
+          }
+          const evaluated = evaluateFormula(expr, { context: effective?.variables });
+          title = hidden ? "Rolagem Oculta" : "Rolagem Livre";
+          result = {
+            total: Math.floor(evaluated.total),
+            expression: evaluated.expression,
+            tags: ["custom"],
+            dice: evaluated.dice,
+            steps: [
+              {
+                source: "server",
+                label: evaluated.resolvedExpression,
+                phase: "base",
+                formula: evaluated.expression,
+                value: evaluated.total,
+                applied: true,
+                dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
+              },
+            ],
+            isCritical: false,
+            isFumble: false,
+          };
+        } else {
+          if (!character || !effective) {
+            this.send(conn.socket, {
+              type: "error",
+              message: "Personagem não encontrado para executar a rolagem.",
+            });
+            return;
+          }
+
+          if (msg.kind === "action_attack") {
+            const action = character.actions?.find((a) => a.id === msg.targetId);
+            if (!action) {
+              this.send(conn.socket, { type: "error", message: "Ação não encontrada." });
+              return;
+            }
+            title = action.name;
+            subtitle = "Ataque";
+            result = rollActionAttack(effective, character, action, {
+              classCatalog: room.classCatalog,
+              situational: msg.situational,
+            });
+          } else if (msg.kind === "action_damage") {
+            const action = character.actions?.find((a) => a.id === msg.targetId);
+            if (!action) {
+              this.send(conn.socket, { type: "error", message: "Ação não encontrada." });
+              return;
+            }
+            title = action.name;
+            subtitle = `Dano (${action.damageType ?? "físico"})`;
+            result = rollActionDamage(effective, character, action, {
+              classCatalog: room.classCatalog,
+              isCritical: msg.isCritical,
+              situational: msg.situational,
+            });
+          } else if (msg.kind === "skill") {
+            const skillId = msg.targetId ?? "";
+            const skillDef = DND5E_BASE_RULESET.skills.find((s) => s.id === skillId);
+            title = skillDef?.name ?? skillId;
+            subtitle = "Perícia";
+            result = rollSkillCheck(effective, allEffects, skillId, {
+              situational: msg.situational,
+            });
+          } else if (msg.kind === "save") {
+            const attrId = msg.targetId ?? "";
+            const attrDef = DND5E_BASE_RULESET.attributes.find((a) => a.id === attrId);
+            title = `Salvaguarda: ${attrDef?.shortName ?? attrId}`;
+            result = rollSavingThrow(effective, allEffects, attrId, {
+              situational: msg.situational,
+            });
+          } else if (msg.kind === "attribute") {
+            const attrId = msg.targetId ?? "";
+            const attrDef = DND5E_BASE_RULESET.attributes.find((a) => a.id === attrId);
+            const mod = effective.attributes[attrId]?.mod ?? 0;
+            title = `Teste: ${attrDef?.name ?? attrId}`;
+            result = rollD20({
+              label: title,
+              target: "roll:check",
+              baseBonusFormula: String(mod),
+              tags: ["check", `attr:${attrId}`],
+              effects: allEffects,
+              context: effective.variables,
+              situational: msg.situational,
+            });
+          } else {
+            title = "Iniciativa";
+            result = rollD20({
+              label: "Iniciativa",
+              target: "roll:initiative",
+              baseBonusFormula: String(effective.combat.initiative),
+              tags: ["initiative", "check"],
+              effects: allEffects,
+              context: effective.variables,
+              situational: msg.situational,
+            });
+          }
+        }
+
+        const event: RoomFeedEvent = {
+          id: makeEventId(),
+          timestamp: nowTimeLabel(),
+          kind: "roll",
+          senderName: character?.name ?? conn.name,
+          senderRole: conn.role,
+          hidden,
+          title,
+          subtitle,
+          result,
+        };
+
+        this.store.appendFeed(roomCode, event);
+        this.broadcast(
+          roomCode,
+          { type: "feed_event", event },
+          hidden ? (c) => c.role === "gm" : undefined,
+        );
+      }
+    }
+  }
+}

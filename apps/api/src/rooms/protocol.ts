@@ -1,0 +1,173 @@
+import type { BaseCharacter, ClassDefinition, CombatState, Effect, RollResult } from "@vellum/core";
+import { z } from "zod";
+
+export type ParticipantRole = "player" | "gm";
+
+export interface RoomParticipant {
+  clientId: string;
+  name: string;
+  role: ParticipantRole;
+  characterId?: string;
+  online: boolean;
+}
+
+export interface RoomFeedEvent {
+  id: string;
+  timestamp: string;
+  kind: "roll" | "chat" | "system";
+  senderName: string;
+  senderRole: ParticipantRole;
+  hidden?: boolean;
+  title?: string;
+  subtitle?: string;
+  message?: string;
+  result?: RollResult;
+}
+
+export interface RoomState {
+  code: string;
+  name: string;
+  createdAt: string;
+  characters: Record<string, BaseCharacter>;
+  npcIds: string[];
+  classCatalog: Record<string, ClassDefinition>;
+  combat: CombatState;
+  feed: RoomFeedEvent[];
+}
+
+const situationalSchema = z
+  .object({
+    formula: z.string().max(100).optional(),
+    advantage: z.enum(["normal", "advantage", "disadvantage"]).optional(),
+  })
+  .optional();
+
+export const clientMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("sync_character"),
+    character: z.record(z.unknown()),
+  }),
+  z.object({
+    type: z.literal("update_hp"),
+    characterId: z.string().min(1),
+    current: z.number().int().min(0),
+    temp: z.number().int().min(0),
+  }),
+  z.object({
+    type: z.literal("chat_message"),
+    message: z.string().trim().min(1).max(500),
+  }),
+  z.object({
+    type: z.literal("roll_request"),
+    characterId: z.string().optional(),
+    kind: z.enum([
+      "action_attack",
+      "action_damage",
+      "skill",
+      "save",
+      "attribute",
+      "initiative",
+      "formula",
+    ]),
+    targetId: z.string().optional(),
+    expression: z.string().max(200).optional(),
+    isCritical: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+    situational: situationalSchema,
+  }),
+  z.object({
+    type: z.literal("gm_toggle_effect"),
+    characterId: z.string().min(1),
+    effectId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("gm_add_effect"),
+    characterId: z.string().min(1),
+    effect: z.record(z.unknown()),
+  }),
+  z.object({
+    type: z.literal("gm_remove_effect"),
+    characterId: z.string().min(1),
+    effectId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("gm_start_combat"),
+  }),
+  z.object({
+    type: z.literal("gm_end_combat"),
+  }),
+  z.object({
+    type: z.literal("gm_next_turn"),
+  }),
+  z.object({
+    type: z.literal("gm_set_initiative"),
+    characterId: z.string().min(1),
+    initiative: z.number().int(),
+  }),
+  z.object({
+    type: z.literal("gm_spawn_npc"),
+    templateId: z.string().optional(),
+    name: z.string().trim().min(1).max(60).optional(),
+    hp: z.number().int().min(1).max(9999).optional(),
+    ac: z.number().int().min(1).max(50).optional(),
+  }),
+  z.object({
+    type: z.literal("gm_remove_npc"),
+    characterId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("gm_apply_damage"),
+    characterId: z.string().min(1),
+    amount: z.number().int().min(0).max(9999),
+    damageType: z.string().trim().min(1).max(40),
+  }),
+]);
+
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+export type ServerMessage =
+  | {
+      type: "room_snapshot";
+      room: {
+        code: string;
+        name: string;
+        characters: Record<string, BaseCharacter>;
+        npcIds: string[];
+        classCatalog: Record<string, ClassDefinition>;
+        combat: CombatState;
+        feed: RoomFeedEvent[];
+      };
+      participants: RoomParticipant[];
+    }
+  | {
+      type: "combat_updated";
+      combat: CombatState;
+    }
+  | {
+      type: "character_removed";
+      characterId: string;
+    }
+  | {
+      type: "presence_update";
+      participants: RoomParticipant[];
+    }
+  | {
+      type: "character_updated";
+      character: BaseCharacter;
+    }
+  | {
+      type: "character_hp_delta";
+      characterId: string;
+      current: number;
+      temp: number;
+    }
+  | {
+      type: "feed_event";
+      event: RoomFeedEvent;
+    }
+  | {
+      type: "error";
+      message: string;
+    };
+
+export type EffectPayload = Effect;
