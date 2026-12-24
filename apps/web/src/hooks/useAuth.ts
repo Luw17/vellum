@@ -177,7 +177,12 @@ export function useAuth() {
   }, [token, authHeaders]);
 
   const createCharacter = useCallback(
-    async (options: { name: string; template: "blank" | "demo"; classId?: string }) => {
+    async (options: {
+      campaignId?: string;
+      name: string;
+      template: "blank" | "demo";
+      classId?: string;
+    }) => {
       if (!token) throw new Error("Faça login para criar uma ficha.");
       const res = await fetch("/api/characters", {
         method: "POST",

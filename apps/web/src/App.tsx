@@ -25,12 +25,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccountBar } from "./components/AccountBar.js";
 import { ArmorCatalogSection } from "./components/ArmorCatalogSection.js";
 import { BuffsPanel } from "./components/BuffsPanel.js";
+import { CampaignHub } from "./components/CampaignHub.js";
+import { CampaignSettingsPanel } from "./components/CampaignSettingsPanel.js";
 import { CombatPanel } from "./components/CombatPanel.js";
 import { GmPanel } from "./components/GmPanel.js";
 import { InitiativeBanner } from "./components/InitiativeBanner.js";
 import { LandingHome } from "./components/LandingHome.js";
 import { RollFeedPanel } from "./components/RollFeedPanel.js";
-import { RoomBarModal } from "./components/RoomBarModal.js";
 import { SheetPanel } from "./components/SheetPanel.js";
 import { StatusHeader } from "./components/StatusHeader.js";
 import {
@@ -42,35 +43,13 @@ import {
   SwordIcon,
 } from "./components/VellumIcons.js";
 import { useAuth } from "./hooks/useAuth.js";
+import { useCampaigns } from "./hooks/useCampaigns.js";
 import { useItemCatalog } from "./hooks/useItemCatalog.js";
 import { useRoomSocket } from "./hooks/useRoomSocket.js";
 import type { MainTab, RollFeedEntry } from "./types.js";
 import { hapticCritical, hapticTap, hapticTurn } from "./utils/haptics.js";
 
-const STORAGE_KEY_CHAR = "vellum:v1:character";
-const STORAGE_KEY_CLASSES = "vellum:v1:classes";
-
 const PROF_CYCLE: ProficiencyLevel[] = ["none", "half", "proficient", "expertise"];
-
-function loadSavedCharacter(): BaseCharacter {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_CHAR);
-    if (raw) return JSON.parse(raw) as BaseCharacter;
-  } catch {
-    // fallback to demo character
-  }
-  return createDemoCharacter();
-}
-
-function loadSavedClasses(): Record<string, ClassDefinition> {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_CLASSES);
-    if (raw) return JSON.parse(raw) as Record<string, ClassDefinition>;
-  } catch {
-    // fallback to starter catalog
-  }
-  return STARTER_CLASS_CATALOG;
-}
 
 function formatNow(): string {
   return new Date().toLocaleTimeString("pt-BR", {
@@ -82,19 +61,35 @@ function formatNow(): string {
 
 export function App() {
   const auth = useAuth();
+  const campaigns = useCampaigns(auth.token);
   const itemCatalog = useItemCatalog(auth.token);
-  const [localCharacter, setLocalCharacter] = useState<BaseCharacter>(loadSavedCharacter);
-  const [classCatalog, setClassCatalog] =
-    useState<Record<string, ClassDefinition>>(loadSavedClasses);
+
   const [activeTab, setActiveTab] = useState<MainTab>("sheet");
   const [feedDrawerOpen, setFeedDrawerOpen] = useState(false);
 
-  // Quick onboarding form when logged in with 0 characters
+  // Quick onboarding form when logged in with 0 characters in the active campaign
   const [firstCharName, setFirstCharName] = useState("");
   const [firstCharClass, setFirstCharClass] = useState("fighter");
   const [firstCharTemplate, setFirstCharTemplate] = useState<"blank" | "demo">("blank");
 
-  const character = auth.user ? (auth.activeCharacter ?? localCharacter) : localCharacter;
+  const activeCampaign = campaigns.activeCampaign;
+  const campaignRole: "gm" | "player" =
+    activeCampaign?.members.find((m) => m.userId === auth.user?.id)?.role ?? "player";
+  const isCampaignGm = campaignRole === "gm";
+
+  // Characters scoped to the active campaign
+  const campaignCharacters = useMemo(() => {
+    if (!activeCampaign) return [];
+    return auth.characters.filter((c) => c.campaignId === activeCampaign.id || !c.campaignId);
+  }, [auth.characters, activeCampaign]);
+
+  const activeCampaignChar =
+    campaignCharacters.find((c) => c.id === auth.activeCharacterId) ??
+    campaignCharacters[0] ??
+    null;
+
+  const fallbackDemo = useMemo(() => createDemoCharacter(), []);
+  const character = activeCampaignChar ?? fallbackDemo;
 
   // Regra 80/20 state
   const [advantage, setAdvantage] = useState<AdvantageMode>("normal");
@@ -115,30 +110,23 @@ export function App() {
 
   const handleRemoteCharacterUpdate = useCallback(
     (updated: BaseCharacter) => {
-      if (auth.user && auth.activeCharacter?.id === updated.id) {
+      if (auth.user && activeCampaignChar?.id === updated.id) {
         auth.saveCharacterDebounced(updated);
-      } else {
-        setLocalCharacter(updated);
       }
     },
-    [auth.user, auth.activeCharacter?.id, auth.saveCharacterDebounced],
+    [auth.user, activeCampaignChar?.id, auth.saveCharacterDebounced],
   );
 
   const handleRemoteHpDelta = useCallback(
     (_characterId: string, current: number, temp: number) => {
-      if (auth.user && auth.activeCharacter) {
+      if (auth.user && activeCampaignChar) {
         auth.saveCharacterDebounced({
-          ...auth.activeCharacter,
-          hp: { ...auth.activeCharacter.hp, current, temp },
+          ...activeCampaignChar,
+          hp: { ...activeCampaignChar.hp, current, temp },
         });
-      } else {
-        setLocalCharacter((prev) => ({
-          ...prev,
-          hp: { ...prev.hp, current, temp },
-        }));
       }
     },
-    [auth.user, auth.activeCharacter, auth.saveCharacterDebounced],
+    [auth.user, activeCampaignChar, auth.saveCharacterDebounced],
   );
 
   const handleRoomFeedEvent = useCallback(
@@ -169,8 +157,11 @@ export function App() {
     onFeedSnapshot: handleRoomFeedSnapshot,
   });
 
-  const isGm = room.session?.role === "gm";
-  const effectiveCatalog = room.roomClassCatalog ?? classCatalog;
+  const isGmInSession = room.isConnected ? room.session?.role === "gm" : isCampaignGm;
+  const activeRuleset = activeCampaign?.ruleset ?? DND5E_BASE_RULESET;
+  const effectiveCatalog =
+    activeCampaign?.classCatalog ?? room.roomClassCatalog ?? STARTER_CLASS_CATALOG;
+  const showXp = activeCampaign?.settings.useXp ?? true;
 
   const activeTurnActorId = room.combat.active
     ? room.combat.entries[room.combat.turnIndex]?.characterId
@@ -183,11 +174,11 @@ export function App() {
   }, [activeTurnActorId, character.id]);
 
   useEffect(() => {
-    if (!isGm) {
+    if (!isGmInSession) {
       setHiddenRollMode(false);
       if (activeTab === "gm") setActiveTab("combat");
     }
-  }, [isGm, activeTab]);
+  }, [isGmInSession, activeTab]);
 
   // Close feed drawer with Escape key
   useEffect(() => {
@@ -199,27 +190,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [feedDrawerOpen]);
 
-  useEffect(() => {
-    if (auth.user) return;
-    try {
-      localStorage.setItem(STORAGE_KEY_CHAR, JSON.stringify(localCharacter));
-    } catch {
-      // ignore quota errors
-    }
-  }, [auth.user, localCharacter]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_CLASSES, JSON.stringify(classCatalog));
-    } catch {
-      // ignore quota errors
-    }
-  }, [classCatalog]);
-
   const effective = useMemo(
     () =>
-      computeEffectiveCharacter(DND5E_BASE_RULESET, character, { classCatalog: effectiveCatalog }),
-    [character, effectiveCatalog],
+      computeEffectiveCharacter(activeRuleset, character, {
+        classCatalog: effectiveCatalog,
+        defaultMaxAttunements: activeCampaign?.settings.defaultMaxAttunements ?? 3,
+      }),
+    [activeRuleset, character, effectiveCatalog, activeCampaign?.settings.defaultMaxAttunements],
   );
 
   const allEffects = useMemo(
@@ -230,22 +207,12 @@ export function App() {
   const activeBuffCount = character.activeEffects.filter((e) => e.enabled).length;
 
   const updateCharacterAndSync = (updater: (prev: BaseCharacter) => BaseCharacter) => {
-    if (auth.user && auth.activeCharacter) {
-      const next = updater(auth.activeCharacter);
-      auth.saveCharacterDebounced(next);
-      if (room.isConnected) {
-        room.syncCharacter(next);
-      }
-      return;
+    if (!activeCampaignChar) return;
+    const next = updater(activeCampaignChar);
+    auth.saveCharacterDebounced(next);
+    if (room.isConnected) {
+      room.syncCharacter(next);
     }
-
-    setLocalCharacter((prev) => {
-      const next = updater(prev);
-      if (room.isConnected) {
-        room.syncCharacter(next);
-      }
-      return next;
-    });
   };
 
   const pushLocalRoll = (title: string, result: RollResult, subtitle?: string) => {
@@ -268,28 +235,28 @@ export function App() {
   });
 
   const handleAdjustHp = (delta: number) => {
-    const nextCurrent = Math.max(0, Math.min(effective.hp.max, character.hp.current + delta));
-    const nextChar = { ...character, hp: { ...character.hp, current: nextCurrent } };
-    if (auth.user && auth.activeCharacter) {
-      auth.saveCharacterDebounced(nextChar);
-    } else {
-      setLocalCharacter(nextChar);
-    }
+    if (!activeCampaignChar) return;
+    const nextCurrent = Math.max(
+      0,
+      Math.min(effective.hp.max, activeCampaignChar.hp.current + delta),
+    );
+    const nextChar = {
+      ...activeCampaignChar,
+      hp: { ...activeCampaignChar.hp, current: nextCurrent },
+    };
+    auth.saveCharacterDebounced(nextChar);
     if (room.isConnected) {
-      room.sendHpDelta(character.id, nextCurrent, character.hp.temp);
+      room.sendHpDelta(activeCampaignChar.id, nextCurrent, activeCampaignChar.hp.temp);
     }
   };
 
   const handleAdjustTempHp = (value: number) => {
+    if (!activeCampaignChar) return;
     const nextTemp = Math.max(0, value);
-    const nextChar = { ...character, hp: { ...character.hp, temp: nextTemp } };
-    if (auth.user && auth.activeCharacter) {
-      auth.saveCharacterDebounced(nextChar);
-    } else {
-      setLocalCharacter(nextChar);
-    }
+    const nextChar = { ...activeCampaignChar, hp: { ...activeCampaignChar.hp, temp: nextTemp } };
+    auth.saveCharacterDebounced(nextChar);
     if (room.isConnected) {
-      room.sendHpDelta(character.id, character.hp.current, nextTemp);
+      room.sendHpDelta(activeCampaignChar.id, activeCampaignChar.hp.current, nextTemp);
     }
   };
 
@@ -354,7 +321,9 @@ export function App() {
   };
 
   const handleCreateCustomClass = (classDef: ClassDefinition) => {
-    setClassCatalog((prev) => ({ ...prev, [classDef.id]: classDef }));
+    if (activeCampaign && isCampaignGm) {
+      void campaigns.patchCampaign(activeCampaign.id, { upsertClass: classDef });
+    }
     updateCharacterAndSync((prev) => ({
       ...prev,
       classes: prev.classes.some((c) => c.classId === classDef.id)
@@ -396,7 +365,7 @@ export function App() {
   const handleToggleAttunement = (itemId: string): string | null => {
     const res = toggleAttuneItem(character.equipment ?? [], itemId, effective.attunement.max);
     if (res.error === "attunement_limit_reached") {
-      return `Limite de sintonização atingido (${effective.attunement.used}/${effective.attunement.max}). Desintonize outro item ou aumente o limite.`;
+      return `Limite de sintonização atingido (${effective.attunement.used}/${effective.attunement.max}). Desintonize outro item ou ajuste o limite.`;
     }
     updateCharacterAndSync((prev) => ({
       ...prev,
@@ -437,7 +406,7 @@ export function App() {
         characterId: character.id,
         kind: "action_attack",
         targetId: action.id,
-        hidden: isGm && hiddenRollMode,
+        hidden: isGmInSession && hiddenRollMode,
         situational: getSituational(),
       });
       return;
@@ -464,7 +433,7 @@ export function App() {
         kind: "action_damage",
         targetId: action.id,
         isCritical: isCrit,
-        hidden: isGm && hiddenRollMode,
+        hidden: isGmInSession && hiddenRollMode,
         situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
       });
       return;
@@ -485,13 +454,13 @@ export function App() {
         characterId: character.id,
         kind: "attribute",
         targetId: attributeId,
-        hidden: isGm && hiddenRollMode,
+        hidden: isGmInSession && hiddenRollMode,
         situational: getSituational(),
       });
       return;
     }
 
-    const attrDef = DND5E_BASE_RULESET.attributes.find((a) => a.id === attributeId);
+    const attrDef = activeRuleset.attributes.find((a) => a.id === attributeId);
     const mod = effective.attributes[attributeId]?.mod ?? 0;
     const result = rollD20({
       label: `Teste de ${attrDef?.name ?? attributeId}`,
@@ -512,13 +481,13 @@ export function App() {
         characterId: character.id,
         kind: "save",
         targetId: attributeId,
-        hidden: isGm && hiddenRollMode,
+        hidden: isGmInSession && hiddenRollMode,
         situational: getSituational(),
       });
       return;
     }
 
-    const attrDef = DND5E_BASE_RULESET.attributes.find((a) => a.id === attributeId);
+    const attrDef = activeRuleset.attributes.find((a) => a.id === attributeId);
     const result = rollSavingThrow(effective, allEffects, attributeId, {
       situational: getSituational(),
     });
@@ -532,13 +501,13 @@ export function App() {
         characterId: character.id,
         kind: "skill",
         targetId: skillId,
-        hidden: isGm && hiddenRollMode,
+        hidden: isGmInSession && hiddenRollMode,
         situational: getSituational(),
       });
       return;
     }
 
-    const skillDef = DND5E_BASE_RULESET.skills.find((s) => s.id === skillId);
+    const skillDef = activeRuleset.skills.find((s) => s.id === skillId);
     const result = rollSkillCheck(effective, allEffects, skillId, {
       situational: getSituational(),
     });
@@ -551,7 +520,7 @@ export function App() {
       room.sendRollRequest({
         characterId: character.id,
         kind: "initiative",
-        hidden: isGm && hiddenRollMode,
+        hidden: isGmInSession && hiddenRollMode,
         situational: getSituational(),
       });
       return;
@@ -576,7 +545,7 @@ export function App() {
         characterId: character.id,
         kind: "formula",
         expression,
-        hidden: isGm && hiddenRollMode,
+        hidden: isGmInSession && hiddenRollMode,
       });
       return;
     }
@@ -605,6 +574,7 @@ export function App() {
 
   const lastRoll = feed.find((item) => item.kind === "roll");
 
+  // Screen 1: Loading
   if (auth.loading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-stone-950 text-sm text-stone-400">
@@ -613,9 +583,27 @@ export function App() {
     );
   }
 
+  // Screen 2: Unauthenticated Home
   if (!auth.user) {
     return <LandingHome onLogin={auth.login} onRegister={auth.register} />;
   }
+
+  // Screen 3: Campaign Hub (select, create, or join a Campaign)
+  if (!activeCampaign) {
+    return (
+      <CampaignHub
+        user={auth.user}
+        campaigns={campaigns.campaigns}
+        loading={campaigns.loading}
+        onSelectCampaign={campaigns.selectCampaign}
+        onCreateCampaign={campaigns.createCampaign}
+        onJoinCampaign={campaigns.joinCampaign}
+        onLogout={auth.logout}
+      />
+    );
+  }
+
+  const onlineSessionCount = room.participants.filter((p) => p.online).length;
 
   const navTabs: Array<{ id: MainTab; label: string; badge?: number; icon: React.ReactNode }> = [
     { id: "sheet", label: "Ficha", icon: <SheetIcon className="h-4 w-4" /> },
@@ -632,75 +620,134 @@ export function App() {
       badge: activeBuffCount,
       icon: <SparklesIcon className="h-4 w-4" />,
     },
-    ...(isGm
-      ? [{ id: "gm" as const, label: "Mestre", icon: <CrownIcon className="h-4 w-4" /> }]
+    {
+      id: "campaign",
+      label: "Campanha",
+      icon: <D20Icon className="h-4 w-4" />,
+    },
+    ...(isGmInSession && room.isConnected
+      ? [{ id: "gm" as const, label: "Sessão (GM)", icon: <CrownIcon className="h-4 w-4" /> }]
       : []),
   ];
 
+  const handleToggleLiveSession = async () => {
+    if (room.isConnected) {
+      room.leaveRoom();
+      return;
+    }
+    await room.joinRoom(
+      activeCampaign.sessionRoomCode,
+      auth.user?.displayName ?? "Jogador",
+      campaignRole,
+    );
+  };
+
   return (
     <div className="flex min-h-dvh flex-col bg-stone-950 text-stone-100">
-      <RoomBarModal
-        session={room.session}
-        status={room.status}
-        error={room.error}
-        participants={room.participants}
-        defaultUserName={auth.user?.displayName}
-        accountSlot={
-          <AccountBar
-            user={auth.user}
-            saving={auth.saving}
-            characters={auth.characters}
-            apiKeys={auth.apiKeys}
-            activeCharacterId={auth.activeCharacterId}
-            classCatalog={effectiveCatalog}
-            onLogin={auth.login}
-            onRegister={auth.register}
-            onLogout={auth.logout}
-            onSelectCharacter={(id) => {
-              auth.selectCharacter(id);
-              const found = auth.characters.find((c) => c.id === id);
-              if (found && room.isConnected) room.syncCharacter(found);
-            }}
-            onCreateCharacter={async (opts) => {
-              const created = await auth.createCharacter(opts);
-              if (room.isConnected) room.syncCharacter(created);
-              return created;
-            }}
-            onDeleteCharacter={auth.deleteCharacter}
-            onCreateApiKey={auth.createApiKey}
-            onRevokeApiKey={auth.revokeApiKey}
-          />
-        }
-        onCreateRoom={room.createRoom}
-        onJoinRoom={room.joinRoom}
-        onLeaveRoom={room.leaveRoom}
-      />
+      {/* Top Campaign & Live Session Bar */}
+      <div className="border-b border-stone-800/80 bg-stone-900/60">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                if (room.isConnected) room.leaveRoom();
+                campaigns.exitCampaign();
+              }}
+              className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1 text-[11px] font-semibold text-stone-300 hover:border-amber-500/40 hover:text-amber-200"
+            >
+              ← Campanhas
+            </button>
+            <span className="truncate font-bold text-stone-100">{activeCampaign.name}</span>
+            <span className="hidden rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-semibold text-amber-300 sm:inline">
+              {isCampaignGm ? "Mestre" : "Jogador"}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {/* 1-Click Live Session Room button */}
+            <button
+              type="button"
+              onClick={() => void handleToggleLiveSession()}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                room.isConnected
+                  ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-rose-500/15 hover:text-rose-300"
+                  : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-500/25"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  room.isConnected ? "bg-emerald-400" : "bg-amber-400"
+                }`}
+              />
+              {room.isConnected
+                ? `Sessão ao Vivo (${onlineSessionCount} online)`
+                : "Entrar na Sessão ao Vivo"}
+            </button>
+
+            <AccountBar
+              user={auth.user}
+              saving={auth.saving}
+              characters={campaignCharacters}
+              apiKeys={auth.apiKeys}
+              activeCharacterId={activeCampaignChar?.id ?? null}
+              classCatalog={effectiveCatalog}
+              onLogin={auth.login}
+              onRegister={auth.register}
+              onLogout={async () => {
+                if (room.isConnected) room.leaveRoom();
+                campaigns.exitCampaign();
+                await auth.logout();
+              }}
+              onSelectCharacter={(id) => {
+                auth.selectCharacter(id);
+                const found = campaignCharacters.find((c) => c.id === id);
+                if (found && room.isConnected) room.syncCharacter(found);
+              }}
+              onCreateCharacter={async (opts) => {
+                const created = await auth.createCharacter({
+                  ...opts,
+                  campaignId: activeCampaign.id,
+                });
+                if (room.isConnected) room.syncCharacter(created);
+                return created;
+              }}
+              onDeleteCharacter={auth.deleteCharacter}
+              onCreateApiKey={auth.createApiKey}
+              onRevokeApiKey={auth.revokeApiKey}
+            />
+          </div>
+        </div>
+      </div>
 
       <InitiativeBanner
         combat={room.combat}
         activeCharacterId={character.id}
-        isGm={isGm}
+        isGm={isGmInSession}
         onNextTurn={room.gmNextTurn}
         onEndCombat={room.gmEndCombat}
       />
 
-      {auth.user && !auth.loading && auth.characters.length === 0 ? (
+      {/* If user has 0 characters in this campaign AND is not on Campaign/GM tab */}
+      {!activeCampaignChar && activeTab !== "campaign" && activeTab !== "gm" ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
           <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-6 shadow-xl">
             <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
-              Bem-vindo, {auth.user.displayName}!
+              {activeCampaign.name}
             </p>
             <h1 className="font-display mt-1 text-2xl font-bold text-stone-100">
-              Crie sua primeira ficha
+              Crie sua ficha nesta campanha
             </h1>
             <p className="mt-1 text-xs text-stone-400">
-              Suas fichas ficam salvas na sua conta e acessíveis no PC ou celular.
+              Sua ficha já herda automaticamente as regras da mesa (sintonização máx.{" "}
+              {activeCampaign.settings.defaultMaxAttunements}, perícias extras e classes).
             </p>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!firstCharName.trim()) return;
                 const created = await auth.createCharacter({
+                  campaignId: activeCampaign.id,
                   name: firstCharName.trim(),
                   template: firstCharTemplate,
                   classId: firstCharClass,
@@ -744,28 +791,40 @@ export function App() {
                 type="submit"
                 className="mt-1 rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-stone-950 hover:bg-amber-400"
               >
-                Criar Ficha e Começar
+                Criar Ficha na Campanha
               </button>
+              {isCampaignGm && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("campaign")}
+                  className="rounded-xl border border-stone-700 bg-stone-950 py-2 text-xs font-semibold text-stone-300 hover:text-amber-200"
+                >
+                  Ir para Regras da Campanha (Mestre)
+                </button>
+              )}
             </form>
           </div>
         </main>
       ) : (
         <>
-          <StatusHeader
-            effective={effective}
-            xp={character.xp}
-            classCatalog={effectiveCatalog}
-            activeBuffCount={activeBuffCount}
-            feedCount={feed.length}
-            lastRollTotal={lastRoll?.result?.total}
-            onAdjustHp={handleAdjustHp}
-            onAdjustTempHp={handleAdjustTempHp}
-            onUpdateXp={handleUpdateXp}
-            onRest={handleRest}
-            onOpenFeedDrawer={() => setFeedDrawerOpen(true)}
-          />
+          {activeCampaignChar && (
+            <StatusHeader
+              effective={effective}
+              xp={character.xp}
+              showXp={showXp}
+              classCatalog={effectiveCatalog}
+              activeBuffCount={activeBuffCount}
+              feedCount={feed.length}
+              lastRollTotal={lastRoll?.result?.total}
+              onAdjustHp={handleAdjustHp}
+              onAdjustTempHp={handleAdjustTempHp}
+              onUpdateXp={handleUpdateXp}
+              onRest={handleRest}
+              onOpenFeedDrawer={() => setFeedDrawerOpen(true)}
+            />
+          )}
 
-          {/* Desktop Horizontal Navigation Bar (spacious, full width) */}
+          {/* Desktop Horizontal Navigation Bar */}
           <nav className="hidden border-b border-stone-800/80 bg-stone-950/90 lg:block">
             <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-5 py-2">
               {navTabs.map((tab) => {
@@ -798,9 +857,10 @@ export function App() {
           <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-5 lg:pb-10">
             {activeTab === "sheet" && (
               <SheetPanel
-                ruleset={DND5E_BASE_RULESET}
+                ruleset={activeRuleset}
                 base={character}
                 effective={effective}
+                showXp={showXp}
                 classCatalog={effectiveCatalog}
                 onRollAttribute={handleRollAttribute}
                 onRollSave={handleRollSave}
@@ -858,7 +918,15 @@ export function App() {
               />
             )}
 
-            {activeTab === "gm" && isGm && (
+            {activeTab === "campaign" && (
+              <CampaignSettingsPanel
+                campaign={activeCampaign}
+                isGm={isCampaignGm}
+                onPatchCampaign={campaigns.patchCampaign}
+              />
+            )}
+
+            {activeTab === "gm" && isGmInSession && room.isConnected && (
               <GmPanel
                 participants={room.participants}
                 characters={room.roomCharacters}
@@ -917,7 +985,7 @@ export function App() {
                   <div className="flex items-center gap-2">
                     <D20Icon className="h-5 w-5 text-amber-400" />
                     <h2 className="font-display text-sm font-bold uppercase tracking-wider text-stone-100">
-                      {room.isConnected ? "Sala & Rolagens" : "Histórico de Rolagens"}
+                      {room.isConnected ? "Sessão & Rolagens" : "Histórico de Rolagens"}
                     </h2>
                   </div>
                   <button
@@ -943,8 +1011,8 @@ export function App() {
           )}
 
           {/* Mobile Bottom Navigation Bar */}
-          <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-800 bg-stone-950/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
-            <div className={`mx-auto grid max-w-lg gap-1 ${isGm ? "grid-cols-5" : "grid-cols-4"}`}>
+          <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-800 bg-stone-950/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
+            <div className="mx-auto flex max-w-lg items-center justify-around gap-1">
               {navTabs.map((tab) => {
                 const active = activeTab === tab.id;
                 return (
@@ -952,7 +1020,7 @@ export function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition ${
                       active
                         ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
                         : "text-stone-400 hover:text-stone-200"

@@ -4,6 +4,7 @@ import { type BaseCharacter, CORE_VERSION } from "@vellum/core";
 import Fastify, { type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AccountStore, type PublicUser } from "./auth/store.js";
+import { CampaignStore } from "./campaigns/store.js";
 import { ItemDatabaseStore } from "./items/store.js";
 import { handleMcpRequest } from "./mcp/handler.js";
 import { RoomHub } from "./rooms/hub.js";
@@ -14,6 +15,7 @@ export interface BuildServerOptions {
   persistPath?: string | null;
   accountsPersistPath?: string | null;
   itemsPersistPath?: string | null;
+  campaignsPersistPath?: string | null;
   logger?: boolean;
 }
 
@@ -38,10 +40,47 @@ const loginSchema = z.object({
 });
 
 const createCharacterSchema = z.object({
+  campaignId: z.string().trim().min(1).max(60).optional(),
   name: z.string().trim().min(1).max(60).optional(),
   template: z.enum(["blank", "demo"]).optional(),
   classId: z.string().trim().min(1).max(40).optional(),
   character: z.record(z.unknown()).optional(),
+});
+
+const createCampaignSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(400).optional(),
+  settings: z
+    .object({
+      defaultMaxAttunements: z.number().int().min(0).max(10).optional(),
+      useXp: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+const joinCampaignSchema = z.object({
+  code: z.string().trim().min(4).max(12),
+});
+
+const patchCampaignSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().max(400).optional(),
+  settings: z
+    .object({
+      defaultMaxAttunements: z.number().int().min(0).max(10).optional(),
+      useXp: z.boolean().optional(),
+    })
+    .optional(),
+  addSkill: z
+    .object({
+      id: z.string().trim().min(1).max(40),
+      name: z.string().trim().min(1).max(60),
+      defaultAttribute: z.string().trim().min(1).max(20),
+    })
+    .optional(),
+  removeSkillId: z.string().trim().min(1).max(40).optional(),
+  addDamageType: z.string().trim().min(1).max(40).optional(),
+  upsertClass: z.record(z.unknown()).optional(),
 });
 
 const updateCharacterSchema = z.object({
@@ -106,6 +145,14 @@ export function buildServer(options: BuildServerOptions = {}) {
         ? null
         : "data/items.json"
       : options.itemsPersistPath,
+  );
+  const campaigns = new CampaignStore(
+    store,
+    options.campaignsPersistPath === undefined
+      ? options.persistPath === null
+        ? null
+        : "data/campaigns.json"
+      : options.campaignsPersistPath,
   );
   const hub = new RoomHub(store);
 
@@ -281,11 +328,78 @@ export function buildServer(options: BuildServerOptions = {}) {
     return reply.status(200).send(response);
   });
 
+  // --- Campaigns (Table Rules + Members + Linked Session Room) ---
+  app.get("/api/campaigns", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    return { campaigns: campaigns.listForUser(user.id) };
+  });
+
+  app.post("/api/campaigns", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+
+    const parsed = createCampaignSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Dados da campanha inválidos." });
+    }
+    const campaign = campaigns.create(user, parsed.data);
+    return reply.status(201).send({ campaign });
+  });
+
+  app.post("/api/campaigns/join", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+
+    const parsed = joinCampaignSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Código de campanha inválido." });
+    }
+    const campaign = campaigns.joinByCode(parsed.data.code, user);
+    if (!campaign) {
+      return reply.status(404).send({ error: "Campanha não encontrada para este código." });
+    }
+    return { campaign };
+  });
+
+  app.get("/api/campaigns/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const campaign = campaigns.get(id);
+    if (!campaign || !campaigns.isMember(id, user.id)) {
+      return reply.status(404).send({ error: "Campanha não encontrada." });
+    }
+    return { campaign };
+  });
+
+  app.patch("/api/campaigns/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const parsed = patchCampaignSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Alterações de campanha inválidas." });
+    }
+    const res = campaigns.patch(id, user.id, {
+      ...parsed.data,
+      upsertClass: parsed.data.upsertClass as never,
+    });
+    if ("error" in res) {
+      if (res.error === "not_found") {
+        return reply.status(404).send({ error: "Campanha não encontrada." });
+      }
+      return reply.status(403).send({ error: "Apenas o Mestre pode alterar regras da campanha." });
+    }
+    return { campaign: res.campaign };
+  });
+
   // --- User Characters CRUD ---
   app.get("/api/characters", async (request, reply) => {
     const user = requireAuth(request);
     if (!user) return reply.status(401).send({ error: "Não autenticado." });
-    return { characters: accounts.listCharacters(user.id) };
+    const { campaignId } = request.query as { campaignId?: string };
+    return { characters: accounts.listCharacters(user.id, campaignId) };
   });
 
   app.post("/api/characters", async (request, reply) => {
@@ -298,6 +412,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     }
 
     const character = accounts.createCharacter(user.id, {
+      campaignId: parsed.data.campaignId,
       name: parsed.data.name,
       template: parsed.data.template,
       classId: parsed.data.classId,

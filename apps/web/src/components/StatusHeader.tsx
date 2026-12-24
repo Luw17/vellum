@@ -6,6 +6,7 @@ import { D20Icon } from "./VellumIcons.js";
 interface StatusHeaderProps {
   effective: EffectiveCharacter;
   xp?: number;
+  showXp?: boolean;
   classCatalog: Record<string, ClassDefinition>;
   activeBuffCount: number;
   feedCount: number;
@@ -20,6 +21,7 @@ interface StatusHeaderProps {
 export function StatusHeader({
   effective,
   xp,
+  showXp = true,
   classCatalog,
   activeBuffCount,
   feedCount,
@@ -68,15 +70,17 @@ export function StatusHeader({
                 <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
                   Nv {effective.level}
                 </span>
-                <Tooltip content="Pontos de Experiência (opcional). Clique para editar ou somar XP ganho na sessão.">
-                  <button
-                    type="button"
-                    onClick={() => setXpMenuOpen((prev) => !prev)}
-                    className="hidden rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] text-stone-300 transition hover:border-amber-500/40 hover:text-amber-200 sm:inline-flex"
-                  >
-                    XP {currentXp.toLocaleString("pt-BR")}
-                  </button>
-                </Tooltip>
+                {showXp && (
+                  <Tooltip content="Pontos de Experiência (opcional). Clique para editar ou somar XP ganho na sessão.">
+                    <button
+                      type="button"
+                      onClick={() => setXpMenuOpen((prev) => !prev)}
+                      className="hidden rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] text-stone-300 transition hover:border-amber-500/40 hover:text-amber-200 sm:inline-flex"
+                    >
+                      XP {currentXp.toLocaleString("pt-BR")}
+                    </button>
+                  </Tooltip>
+                )}
               </div>
               <p className="truncate text-xs text-stone-400">{classSummary}</p>
             </div>

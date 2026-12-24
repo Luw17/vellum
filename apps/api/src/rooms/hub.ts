@@ -597,10 +597,11 @@ export class RoomHub {
       }
 
       case "roll_request": {
+        const roomRuleset = room.ruleset ?? DND5E_BASE_RULESET;
         const hidden = Boolean(msg.hidden && conn.role === "gm");
         const character = msg.characterId ? room.characters[msg.characterId] : undefined;
         const effective = character
-          ? computeEffectiveCharacter(DND5E_BASE_RULESET, character, {
+          ? computeEffectiveCharacter(roomRuleset, character, {
               classCatalog: room.classCatalog,
             })
           : undefined;
@@ -673,7 +674,7 @@ export class RoomHub {
             });
           } else if (msg.kind === "skill") {
             const skillId = msg.targetId ?? "";
-            const skillDef = DND5E_BASE_RULESET.skills.find((s) => s.id === skillId);
+            const skillDef = roomRuleset.skills.find((s) => s.id === skillId);
             title = skillDef?.name ?? skillId;
             subtitle = "Perícia";
             result = rollSkillCheck(effective, allEffects, skillId, {
@@ -681,14 +682,14 @@ export class RoomHub {
             });
           } else if (msg.kind === "save") {
             const attrId = msg.targetId ?? "";
-            const attrDef = DND5E_BASE_RULESET.attributes.find((a) => a.id === attrId);
+            const attrDef = roomRuleset.attributes.find((a) => a.id === attrId);
             title = `Salvaguarda: ${attrDef?.shortName ?? attrId}`;
             result = rollSavingThrow(effective, allEffects, attrId, {
               situational: msg.situational,
             });
           } else if (msg.kind === "attribute") {
             const attrId = msg.targetId ?? "";
-            const attrDef = DND5E_BASE_RULESET.attributes.find((a) => a.id === attrId);
+            const attrDef = roomRuleset.attributes.find((a) => a.id === attrId);
             const mod = effective.attributes[attrId]?.mod ?? 0;
             title = `Teste: ${attrDef?.name ?? attrId}`;
             result = rollD20({

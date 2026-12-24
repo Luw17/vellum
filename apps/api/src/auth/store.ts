@@ -307,9 +307,13 @@ export class AccountStore {
     return existing.character;
   }
 
-  listCharacters(userId: string): BaseCharacter[] {
+  listCharacters(userId: string, campaignId?: string): BaseCharacter[] {
     return Array.from(this.characters.values())
-      .filter((entry) => entry.ownerUserId === userId)
+      .filter((entry) => {
+        if (entry.ownerUserId !== userId) return false;
+        if (campaignId) return entry.character.campaignId === campaignId;
+        return true;
+      })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((entry) => entry.character);
   }
@@ -317,6 +321,7 @@ export class AccountStore {
   createCharacter(
     userId: string,
     options: {
+      campaignId?: string;
       name?: string;
       template?: "blank" | "demo";
       classId?: string;
@@ -326,17 +331,25 @@ export class AccountStore {
     let character: BaseCharacter;
     if (options.character) {
       const uniqueId = `char-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
-      character = { ...options.character, id: uniqueId };
+      character = {
+        ...options.character,
+        id: uniqueId,
+        campaignId: options.campaignId ?? options.character.campaignId,
+      };
     } else if (options.template === "demo") {
       const demo = createDemoCharacter();
       const uniqueId = `char-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
       character = {
         ...demo,
         id: uniqueId,
+        campaignId: options.campaignId,
         name: options.name?.trim() || demo.name,
       };
     } else {
       character = createBlankCharacter(options.name ?? "Novo Personagem", options.classId);
+      if (options.campaignId) {
+        character.campaignId = options.campaignId;
+      }
     }
 
     const record: StoredCharacter = {

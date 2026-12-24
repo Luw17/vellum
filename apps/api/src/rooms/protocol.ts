@@ -1,4 +1,11 @@
-import type { BaseCharacter, ClassDefinition, CombatState, Effect, RollResult } from "@vellum/core";
+import type {
+  BaseCharacter,
+  ClassDefinition,
+  CombatState,
+  Effect,
+  RollResult,
+  Ruleset,
+} from "@vellum/core";
 import { z } from "zod";
 
 export type ParticipantRole = "player" | "gm";
@@ -30,6 +37,7 @@ export interface RoomState {
   createdAt: string;
   characters: Record<string, BaseCharacter>;
   npcIds: string[];
+  ruleset?: Ruleset;
   classCatalog: Record<string, ClassDefinition>;
   combat: CombatState;
   feed: RoomFeedEvent[];

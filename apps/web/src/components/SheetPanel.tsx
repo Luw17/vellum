@@ -14,6 +14,7 @@ interface SheetPanelProps {
   ruleset: Ruleset;
   base: BaseCharacter;
   effective: EffectiveCharacter;
+  showXp?: boolean;
   classCatalog: Record<string, ClassDefinition>;
   onRollAttribute: (attributeId: string) => void;
   onRollSave: (attributeId: string) => void;
@@ -37,6 +38,7 @@ export function SheetPanel({
   ruleset,
   base,
   effective,
+  showXp = true,
   classCatalog,
   onRollAttribute,
   onRollSave,
@@ -201,41 +203,43 @@ export function SheetPanel({
           </div>
         </div>
 
-        {/* Optional XP Card */}
-        <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
-                Experiência (XP)
-              </h2>
-              <Tooltip content="Campo opcional para acompanhar o XP da campanha. Deixe em 0 se a mesa usar progressão por marcos (milestones).">
-                <span className="cursor-help text-stone-500 hover:text-stone-300">
-                  <InfoIcon />
-                </span>
-              </Tooltip>
+        {/* Optional XP Card (controlled by Campaign settings) */}
+        {showXp && (
+          <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                  Experiência (XP)
+                </h2>
+                <Tooltip content="Campo opcional para acompanhar o XP da campanha. O Mestre pode ativar ou ocultar nas regras da campanha.">
+                  <span className="cursor-help text-stone-500 hover:text-stone-300">
+                    <InfoIcon />
+                  </span>
+                </Tooltip>
+              </div>
+              <span className="text-[10px] uppercase tracking-wider text-stone-500">Opcional</span>
             </div>
-            <span className="text-[10px] uppercase tracking-wider text-stone-500">Opcional</span>
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                value={base.xp ?? 0}
+                onChange={(e) => onUpdateXp(Math.max(0, Number.parseInt(e.target.value, 10) || 0))}
+                className="flex-1 rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-sm font-bold text-amber-300 focus:border-amber-500/60 focus:outline-none"
+              />
+              {[100, 300, 500].map((inc) => (
+                <button
+                  key={inc}
+                  type="button"
+                  onClick={() => onUpdateXp((base.xp ?? 0) + inc)}
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-300 hover:border-amber-500/40 hover:text-amber-200"
+                >
+                  +{inc}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="mt-2.5 flex items-center gap-2">
-            <input
-              type="number"
-              min={0}
-              value={base.xp ?? 0}
-              onChange={(e) => onUpdateXp(Math.max(0, Number.parseInt(e.target.value, 10) || 0))}
-              className="flex-1 rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-sm font-bold text-amber-300 focus:border-amber-500/60 focus:outline-none"
-            />
-            {[100, 300, 500].map((inc) => (
-              <button
-                key={inc}
-                type="button"
-                onClick={() => onUpdateXp((base.xp ?? 0) + inc)}
-                className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-300 hover:border-amber-500/40 hover:text-amber-200"
-              >
-                +{inc}
-              </button>
-            ))}
-          </div>
-        </div>
+        )}
 
         {/* Multiclass & Class Catalog */}
         <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">

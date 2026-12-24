@@ -60,9 +60,9 @@ export class RoomStore {
     }
   }
 
-  createRoom(name: string): RoomState {
+  createRoom(name: string, explicitCode?: string): RoomState {
     const existing = new Set(this.rooms.keys());
-    const code = generateRoomCode(existing);
+    const code = explicitCode?.trim().toUpperCase() || generateRoomCode(existing);
     const room: RoomState = {
       code,
       name: name.trim() || `Mesa ${code}`,

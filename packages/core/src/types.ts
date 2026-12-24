@@ -207,8 +207,36 @@ export interface Effect {
   disadvantageTags?: string[];
 }
 
+export interface CampaignSettings {
+  defaultMaxAttunements: number;
+  useXp: boolean;
+}
+
+export interface CampaignMember {
+  userId: string;
+  username: string;
+  displayName: string;
+  role: "gm" | "player";
+  joinedAt: string;
+}
+
+export interface Campaign {
+  id: string;
+  name: string;
+  description?: string;
+  joinCode: string;
+  ownerUserId: string;
+  members: CampaignMember[];
+  settings: CampaignSettings;
+  ruleset: Ruleset;
+  classCatalog: Record<string, ClassDefinition>;
+  sessionRoomCode: string;
+  createdAt: string;
+}
+
 export interface BaseCharacter {
   id: string;
+  campaignId?: string;
   name: string;
   rulesetId: string;
   xp?: number;

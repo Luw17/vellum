@@ -18,6 +18,7 @@ import type {
 
 export interface ComputeCharacterOptions {
   classCatalog?: Record<string, ClassDefinition>;
+  defaultMaxAttunements?: number;
 }
 
 export function collectCharacterEffects(
@@ -307,7 +308,7 @@ export function computeEffectiveCharacter(
 
   const attunementMaxResult = runModifierPipeline({
     target: "combat:attunement_max",
-    baseFormula: String(base.maxAttunements ?? 3),
+    baseFormula: String(base.maxAttunements ?? options.defaultMaxAttunements ?? 3),
     baseLabel: "Limite de Sintonização",
     tags: ["attunement"],
     effects: allEffects,
