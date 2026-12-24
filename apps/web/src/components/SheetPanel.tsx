@@ -344,6 +344,11 @@ export function SheetPanel({
                     <span className="ml-1.5 text-[10px] uppercase text-stone-500">
                       {skillDef.defaultAttribute}
                     </span>
+                    {effective.disadvantageTags.includes(`skill:${skillDef.id}`) && (
+                      <span className="ml-1.5 rounded bg-rose-500/15 px-1 py-0.5 text-[9px] font-bold text-rose-300">
+                        Desv.
+                      </span>
+                    )}
                   </button>
                 </div>
                 <button

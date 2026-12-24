@@ -1,5 +1,6 @@
 import { evaluateFormula } from "./formula/evaluator.js";
 import { runModifierPipeline } from "./pipeline.js";
+import { buildArmorEffect } from "./presets/armors.js";
 import type {
   BaseCharacter,
   ClassDefinition,
@@ -40,9 +41,14 @@ export function collectCharacterEffects(
     }
   }
 
-  // 2. Effects from equipped items
+  // 2. Effects from equipped items (including data-driven armor/shield effects)
   for (const item of base.equipment ?? []) {
-    if (item.equipped && item.effect) {
+    if (!item.equipped) continue;
+    const armorEff = buildArmorEffect(item);
+    if (armorEff) {
+      collected.push(armorEff);
+    }
+    if (item.effect) {
       collected.push(item.effect);
     }
   }
@@ -269,10 +275,20 @@ export function computeEffectiveCharacter(
   variables.initiative = Math.floor(initiativeResult.total);
   variables.speed = Math.floor(speedResult.total);
 
-  // 6. Damage Defenses
+  // 6. Damage Defenses & Advantage/Disadvantage tags
   const defenses: Record<string, EffectiveDamageDefense> = {};
+  const advantageTagSet = new Set<string>();
+  const disadvantageTagSet = new Set<string>();
+
   for (const effect of allEffects) {
-    if (!effect.enabled || !effect.defenses) continue;
+    if (!effect.enabled) continue;
+    for (const tag of effect.advantageTags ?? []) {
+      advantageTagSet.add(tag);
+    }
+    for (const tag of effect.disadvantageTags ?? []) {
+      disadvantageTagSet.add(tag);
+    }
+    if (!effect.defenses) continue;
     for (const grant of effect.defenses) {
       const current = defenses[grant.damageType] ?? {
         resistance: false,
@@ -315,6 +331,8 @@ export function computeEffectiveCharacter(
     },
     resources,
     defenses,
+    advantageTags: Array.from(advantageTagSet),
+    disadvantageTags: Array.from(disadvantageTagSet),
     variables,
   };
 }

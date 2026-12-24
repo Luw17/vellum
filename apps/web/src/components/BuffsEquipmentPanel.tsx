@@ -1,20 +1,22 @@
-import type {
-  DurationType,
-  Effect,
-  EquipmentCategory,
-  EquipmentItem,
-  ModifierPhase,
-} from "@vellum/core";
+import type { CatalogItem, DurationType, Effect, EquipmentItem, ModifierPhase } from "@vellum/core";
 import { useState } from "react";
+import type { CreateCustomArmorPayload } from "../hooks/useItemCatalog.js";
+import { ArmorCatalogSection } from "./ArmorCatalogSection.js";
 
 interface BuffsEquipmentPanelProps {
   effects: Effect[];
   equipment: EquipmentItem[];
+  catalogItems: CatalogItem[];
+  strScore: number;
+  currentUsername?: string;
   onToggleEffect: (effectId: string) => void;
   onRemoveEffect: (effectId: string) => void;
   onAddEffect: (effect: Effect) => void;
   onToggleEquipment: (itemId: string) => void;
-  onAddEquipment: (item: EquipmentItem) => void;
+  onRemoveEquipment: (itemId: string) => void;
+  onAddEquipment: (item: EquipmentItem, equipImmediately?: boolean) => void;
+  onCreateCatalogItem: (payload: CreateCustomArmorPayload) => Promise<CatalogItem>;
+  onDeleteCatalogItem: (itemId: string) => Promise<void>;
 }
 
 const DURATION_LABEL: Record<DurationType, string> = {
@@ -28,11 +30,17 @@ const DURATION_LABEL: Record<DurationType, string> = {
 export function BuffsEquipmentPanel({
   effects,
   equipment,
+  catalogItems,
+  strScore,
+  currentUsername,
   onToggleEffect,
   onRemoveEffect,
   onAddEffect,
   onToggleEquipment,
+  onRemoveEquipment,
   onAddEquipment,
+  onCreateCatalogItem,
+  onDeleteCatalogItem,
 }: BuffsEquipmentPanelProps) {
   const [showBuffForm, setShowBuffForm] = useState(false);
   const [buffName, setBuffName] = useState("");
@@ -41,12 +49,6 @@ export function BuffsEquipmentPanel({
   const [buffFormula, setBuffFormula] = useState("1d4");
   const [buffTags, setBuffTags] = useState("");
   const [buffDuration, setBuffDuration] = useState<DurationType>("rounds");
-
-  const [showItemForm, setShowItemForm] = useState(false);
-  const [itemName, setItemName] = useState("");
-  const [itemCategory, setItemCategory] = useState<EquipmentCategory>("accessory");
-  const [itemTarget, setItemTarget] = useState("combat:ac");
-  const [itemFormula, setItemFormula] = useState("1");
 
   const handleCreateBuff = (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,37 +82,21 @@ export function BuffsEquipmentPanel({
     setShowBuffForm(false);
   };
 
-  const handleCreateItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!itemName.trim() || !itemFormula.trim()) return;
-    const id = `eq-${Date.now()}`;
-    onAddEquipment({
-      id,
-      name: itemName.trim(),
-      category: itemCategory,
-      equipped: true,
-      description: `${itemTarget} (${itemFormula.trim()})`,
-      effect: {
-        id: `eff-${id}`,
-        name: itemName.trim(),
-        source: `item:${id}`,
-        enabled: true,
-        duration: { type: "permanent" },
-        modifiers: [
-          {
-            target: itemTarget,
-            phase: "flat",
-            formula: itemFormula.trim(),
-          },
-        ],
-      },
-    });
-    setItemName("");
-    setShowItemForm(false);
-  };
-
   return (
     <section className="flex flex-col gap-4">
+      {/* Armor & Equipment Module (with Global Shared DB) */}
+      <ArmorCatalogSection
+        equipment={equipment}
+        catalogItems={catalogItems}
+        strScore={strScore}
+        currentUsername={currentUsername}
+        onToggleEquipment={onToggleEquipment}
+        onRemoveEquipment={onRemoveEquipment}
+        onAddEquipment={onAddEquipment}
+        onCreateCatalogItem={onCreateCatalogItem}
+        onDeleteCatalogItem={onDeleteCatalogItem}
+      />
+
       {/* Buffs / Debuffs */}
       <div className="rounded-2xl border border-stone-800 bg-stone-900/70 p-3">
         <div className="flex items-center justify-between">
@@ -252,103 +238,6 @@ export function BuffsEquipmentPanel({
                   </button>
                 )}
               </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Equipment */}
-      <div className="rounded-2xl border border-stone-800 bg-stone-900/70 p-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
-            Equipamentos (Preview Instantâneo)
-          </h2>
-          <button
-            type="button"
-            onClick={() => setShowItemForm((prev) => !prev)}
-            className="text-xs font-medium text-amber-400 hover:text-amber-300"
-          >
-            {showItemForm ? "Fechar" : "+ Novo Item"}
-          </button>
-        </div>
-
-        {showItemForm && (
-          <form
-            onSubmit={handleCreateItem}
-            className="mt-2.5 flex flex-col gap-2 rounded-xl border border-stone-800 bg-stone-950 p-2.5"
-          >
-            <input
-              type="text"
-              value={itemName}
-              onChange={(e) => setItemName(e.target.value)}
-              placeholder="Nome (ex.: Capa de Proteção)"
-              className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
-            />
-            <div className="grid grid-cols-3 gap-1.5">
-              <select
-                value={itemCategory}
-                onChange={(e) => setItemCategory(e.target.value as EquipmentCategory)}
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
-              >
-                <option value="accessory">Acessório</option>
-                <option value="armor">Armadura</option>
-                <option value="shield">Escudo</option>
-                <option value="weapon">Arma</option>
-              </select>
-              <select
-                value={itemTarget}
-                onChange={(e) => setItemTarget(e.target.value)}
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
-              >
-                <option value="combat:ac">CA</option>
-                <option value="save">Salv.</option>
-                <option value="combat:speed">Desl.</option>
-                <option value="roll:damage">Dano</option>
-              </select>
-              <input
-                type="text"
-                value={itemFormula}
-                onChange={(e) => setItemFormula(e.target.value)}
-                placeholder="+1"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-stone-100"
-              />
-            </div>
-            <button
-              type="submit"
-              className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
-            >
-              Adicionar Item
-            </button>
-          </form>
-        )}
-
-        <div className="mt-2.5 flex flex-col gap-2">
-          {equipment.map((item) => (
-            <div
-              key={item.id}
-              className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 transition ${
-                item.equipped
-                  ? "border-emerald-500/40 bg-emerald-500/5"
-                  : "border-stone-800 bg-stone-950/70 opacity-75"
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-stone-100">{item.name}</div>
-                {item.description && (
-                  <p className="mt-0.5 text-[11px] text-stone-400">{item.description}</p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => onToggleEquipment(item.id)}
-                className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                  item.equipped
-                    ? "bg-emerald-500 text-stone-950"
-                    : "bg-stone-800 text-stone-400 hover:text-stone-200"
-                }`}
-              >
-                {item.equipped ? "Equipado" : "Equipar"}
-              </button>
             </div>
           ))}
         </div>

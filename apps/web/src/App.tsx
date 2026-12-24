@@ -18,6 +18,7 @@ import {
   rollD20,
   rollSavingThrow,
   rollSkillCheck,
+  toggleEquipItem,
 } from "@vellum/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccountBar } from "./components/AccountBar.js";
@@ -31,6 +32,7 @@ import { RoomBarModal } from "./components/RoomBarModal.js";
 import { SheetPanel } from "./components/SheetPanel.js";
 import { StatusHeader } from "./components/StatusHeader.js";
 import { useAuth } from "./hooks/useAuth.js";
+import { useItemCatalog } from "./hooks/useItemCatalog.js";
 import { useRoomSocket } from "./hooks/useRoomSocket.js";
 import type { MobileTab, RollFeedEntry } from "./types.js";
 import { hapticCritical, hapticTap, hapticTurn } from "./utils/haptics.js";
@@ -70,6 +72,7 @@ function formatNow(): string {
 
 export function App() {
   const auth = useAuth();
+  const itemCatalog = useItemCatalog(auth.token);
   const [localCharacter, setLocalCharacter] = useState<BaseCharacter>(loadSavedCharacter);
   const [classCatalog, setClassCatalog] =
     useState<Record<string, ClassDefinition>>(loadSavedClasses);
@@ -368,17 +371,25 @@ export function App() {
   const handleToggleEquipment = (itemId: string) => {
     updateCharacterAndSync((prev) => ({
       ...prev,
-      equipment: (prev.equipment ?? []).map((item) =>
-        item.id === itemId ? { ...item, equipped: !item.equipped } : item,
-      ),
+      equipment: toggleEquipItem(prev.equipment ?? [], itemId),
     }));
   };
 
-  const handleAddEquipment = (item: EquipmentItem) => {
+  const handleRemoveEquipment = (itemId: string) => {
     updateCharacterAndSync((prev) => ({
       ...prev,
-      equipment: [item, ...(prev.equipment ?? [])],
+      equipment: (prev.equipment ?? []).filter((item) => item.id !== itemId),
     }));
+  };
+
+  const handleAddEquipment = (item: EquipmentItem, equipImmediately = false) => {
+    updateCharacterAndSync((prev) => {
+      let next = [item, ...(prev.equipment ?? [])];
+      if (equipImmediately) {
+        next = toggleEquipItem(next, item.id);
+      }
+      return { ...prev, equipment: next };
+    });
   };
 
   // Roll handlers: authoritative on server when in a room, local fallback in solo mode
@@ -767,11 +778,17 @@ export function App() {
                   <BuffsEquipmentPanel
                     effects={character.activeEffects}
                     equipment={character.equipment ?? []}
+                    catalogItems={itemCatalog.items}
+                    strScore={effective.attributes.str?.score ?? 10}
+                    currentUsername={auth.user?.username}
                     onToggleEffect={handleToggleEffect}
                     onRemoveEffect={handleRemoveEffect}
                     onAddEffect={handleAddEffect}
                     onToggleEquipment={handleToggleEquipment}
+                    onRemoveEquipment={handleRemoveEquipment}
                     onAddEquipment={handleAddEquipment}
+                    onCreateCatalogItem={itemCatalog.createItem}
+                    onDeleteCatalogItem={itemCatalog.deleteItem}
                   />
                 )}
                 {desktopLeftTab === "gm" && isGm && (
@@ -855,11 +872,17 @@ export function App() {
                     <BuffsEquipmentPanel
                       effects={character.activeEffects}
                       equipment={character.equipment ?? []}
+                      catalogItems={itemCatalog.items}
+                      strScore={effective.attributes.str?.score ?? 10}
+                      currentUsername={auth.user?.username}
                       onToggleEffect={handleToggleEffect}
                       onRemoveEffect={handleRemoveEffect}
                       onAddEffect={handleAddEffect}
                       onToggleEquipment={handleToggleEquipment}
+                      onRemoveEquipment={handleRemoveEquipment}
                       onAddEquipment={handleAddEquipment}
+                      onCreateCatalogItem={itemCatalog.createItem}
+                      onDeleteCatalogItem={itemCatalog.deleteItem}
                     />
                   )}
                   {mobileTab === "feed" && (

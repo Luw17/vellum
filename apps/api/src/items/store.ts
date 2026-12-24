@@ -1,0 +1,167 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  type ArmorSpec,
+  type CatalogItem,
+  DND5E_STANDARD_ARMORS,
+  type Effect,
+  type EquipmentCategory,
+} from "@vellum/core";
+
+export interface CreateCatalogItemInput {
+  name: string;
+  category: EquipmentCategory;
+  tags?: string[];
+  description?: string;
+  imageUrl?: string;
+  weightKg?: number;
+  costGp?: number;
+  armor?: ArmorSpec;
+  effect?: Effect;
+}
+
+export interface ListItemsFilter {
+  category?: string;
+  armorType?: string;
+  query?: string;
+  tag?: string;
+}
+
+export class ItemDatabaseStore {
+  private customItems = new Map<string, CatalogItem>();
+  private persistPath: string | null;
+
+  constructor(persistPath: string | null = null) {
+    this.persistPath = persistPath;
+    if (persistPath) {
+      this.loadFromDisk(persistPath);
+    }
+  }
+
+  private loadFromDisk(path: string): void {
+    try {
+      const raw = readFileSync(path, "utf-8");
+      const parsed = JSON.parse(raw) as Record<string, CatalogItem>;
+      for (const item of Object.values(parsed)) {
+        if (!item.isSystem) {
+          this.customItems.set(item.id, item);
+        }
+      }
+    } catch {
+      // First run: no custom items persisted yet
+    }
+  }
+
+  private flush(): void {
+    if (!this.persistPath) return;
+    try {
+      mkdirSync(dirname(this.persistPath), { recursive: true });
+      const data = Object.fromEntries(this.customItems.entries());
+      const tmp = `${this.persistPath}.tmp`;
+      writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
+      renameSync(tmp, this.persistPath);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  list(filter: ListItemsFilter = {}): CatalogItem[] {
+    const all: CatalogItem[] = [
+      ...Array.from(this.customItems.values()).sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      ),
+      ...DND5E_STANDARD_ARMORS,
+    ];
+
+    const q = filter.query?.trim().toLowerCase();
+    const tag = filter.tag?.trim().toLowerCase();
+
+    return all.filter((item) => {
+      if (filter.category && filter.category !== "all") {
+        if (
+          filter.category === "armor" &&
+          item.category !== "armor" &&
+          item.category !== "shield"
+        ) {
+          return false;
+        }
+        if (filter.category !== "armor" && item.category !== filter.category) {
+          return false;
+        }
+      }
+      if (filter.armorType && filter.armorType !== "all") {
+        if (filter.armorType === "custom") {
+          if (item.isSystem) return false;
+        } else if (item.armor?.armorType !== filter.armorType) {
+          return false;
+        }
+      }
+      if (tag && !item.tags.some((t) => t.toLowerCase() === tag)) {
+        return false;
+      }
+      if (q) {
+        const hay = `${item.name} ${item.description ?? ""} ${item.tags.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  get(id: string): CatalogItem | undefined {
+    const custom = this.customItems.get(id);
+    if (custom) return custom;
+    return DND5E_STANDARD_ARMORS.find((item) => item.id === id);
+  }
+
+  create(createdBy: string, input: CreateCatalogItemInput): CatalogItem {
+    const id = `item-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+    const baseTags = new Set<string>(
+      (input.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean),
+    );
+    if (input.armor) {
+      baseTags.add("armor");
+      baseTags.add(`armor:${input.armor.armorType}`);
+      if (input.armor.stealthDisadvantage) {
+        baseTags.add("stealth_disadvantage");
+      }
+    }
+
+    const item: CatalogItem = {
+      id,
+      name: input.name.trim(),
+      category:
+        input.armor?.armorType === "shield" ? "shield" : input.armor ? "armor" : input.category,
+      tags: Array.from(baseTags),
+      description: input.description?.trim() || undefined,
+      imageUrl: input.imageUrl?.trim() || undefined,
+      weightKg: input.weightKg,
+      costGp: input.costGp,
+      armor: input.armor,
+      effect: input.effect,
+      isSystem: false,
+      createdBy,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.customItems.set(id, item);
+    this.flush();
+    return item;
+  }
+
+  delete(id: string, username: string): "deleted" | "not_found" | "forbidden" {
+    const existing = this.customItems.get(id);
+    if (!existing) {
+      if (DND5E_STANDARD_ARMORS.some((i) => i.id === id)) {
+        return "forbidden";
+      }
+      return "not_found";
+    }
+    if (existing.createdBy && existing.createdBy !== username) {
+      return "forbidden";
+    }
+    this.customItems.delete(id);
+    this.flush();
+    return "deleted";
+  }
+}

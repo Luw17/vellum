@@ -4,6 +4,7 @@ import { type BaseCharacter, CORE_VERSION } from "@vellum/core";
 import Fastify, { type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AccountStore, type PublicUser } from "./auth/store.js";
+import { ItemDatabaseStore } from "./items/store.js";
 import { handleMcpRequest } from "./mcp/handler.js";
 import { RoomHub } from "./rooms/hub.js";
 import type { ParticipantRole } from "./rooms/protocol.js";
@@ -12,6 +13,7 @@ import { RoomStore } from "./rooms/store.js";
 export interface BuildServerOptions {
   persistPath?: string | null;
   accountsPersistPath?: string | null;
+  itemsPersistPath?: string | null;
   logger?: boolean;
 }
 
@@ -46,6 +48,27 @@ const updateCharacterSchema = z.object({
   character: z.record(z.unknown()),
 });
 
+const armorSpecSchema = z.object({
+  armorType: z.enum(["light", "medium", "heavy", "shield"]),
+  baseAc: z.number().int().min(0).max(50),
+  dexBonusCap: z.number().int().min(0).max(10).nullable(),
+  minStrength: z.number().int().min(1).max(30).optional(),
+  stealthDisadvantage: z.boolean().optional(),
+  magicBonus: z.number().int().min(-5).max(10).optional(),
+});
+
+const createCatalogItemSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  category: z.enum(["weapon", "armor", "shield", "accessory", "gear"]).default("armor"),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  description: z.string().max(400).optional(),
+  imageUrl: z.string().max(400_000).optional(),
+  weightKg: z.number().min(0).max(1000).optional(),
+  costGp: z.number().min(0).max(1_000_000).optional(),
+  armor: armorSpecSchema.optional(),
+  effect: z.record(z.unknown()).optional(),
+});
+
 function extractAuthToken(request: FastifyRequest): string | undefined {
   const apiKeyHeader = request.headers["x-api-key"];
   if (typeof apiKeyHeader === "string" && apiKeyHeader.trim()) {
@@ -71,6 +94,13 @@ export function buildServer(options: BuildServerOptions = {}) {
         ? null
         : "data/accounts.json"
       : options.accountsPersistPath,
+  );
+  const itemsDb = new ItemDatabaseStore(
+    options.itemsPersistPath === undefined
+      ? options.persistPath === null
+        ? null
+        : "data/items.json"
+      : options.itemsPersistPath,
   );
   const hub = new RoomHub(store);
 
@@ -156,6 +186,54 @@ export function buildServer(options: BuildServerOptions = {}) {
     return reply.status(204).send();
   });
 
+  // --- Global Items Database (shared across all users & campaigns) ---
+  app.get("/api/items", async (request) => {
+    const query = request.query as {
+      category?: string;
+      armorType?: string;
+      q?: string;
+      tag?: string;
+    };
+    const items = itemsDb.list({
+      category: query.category,
+      armorType: query.armorType,
+      query: query.q,
+      tag: query.tag,
+    });
+    return { items };
+  });
+
+  app.post("/api/items", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Faça login para cadastrar itens." });
+
+    const parsed = createCatalogItemSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: parsed.error.issues[0]?.message ?? "Dados do item inválidos." });
+    }
+
+    const item = itemsDb.create(user.username, {
+      ...parsed.data,
+      effect: parsed.data.effect as never,
+    });
+    return reply.status(201).send({ item });
+  });
+
+  app.delete("/api/items/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+
+    const { id } = request.params as { id: string };
+    const status = itemsDb.delete(id, user.username);
+    if (status === "not_found") return reply.status(404).send({ error: "Item não encontrado." });
+    if (status === "forbidden") {
+      return reply.status(403).send({ error: "Sem permissão para remover este item." });
+    }
+    return reply.status(204).send();
+  });
+
   // --- MCP Streamable HTTP Endpoint (/mcp) ---
   app.post("/mcp", async (request, reply) => {
     const user = requireAuth(request);
@@ -181,12 +259,17 @@ export function buildServer(options: BuildServerOptions = {}) {
       });
     }
 
-    const response = handleMcpRequest(accounts, user, {
-      jsonrpc: "2.0",
-      id: body.id,
-      method: body.method,
-      params: body.params,
-    });
+    const response = handleMcpRequest(
+      accounts,
+      user,
+      {
+        jsonrpc: "2.0",
+        id: body.id,
+        method: body.method,
+        params: body.params,
+      },
+      itemsDb,
+    );
     if (response === null) {
       return reply.status(202).send();
     }

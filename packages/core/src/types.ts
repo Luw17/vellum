@@ -65,13 +65,47 @@ export interface ClassDefinition {
 
 export type EquipmentCategory = "weapon" | "armor" | "shield" | "accessory" | "gear";
 
+export type ArmorType = "light" | "medium" | "heavy" | "shield";
+
+export interface ArmorSpec {
+  armorType: ArmorType;
+  baseAc: number;
+  /** null = unlimited DEX bonus (light armor), 0 = no DEX (heavy), 2 = max +2 (medium), etc. */
+  dexBonusCap: number | null;
+  minStrength?: number;
+  stealthDisadvantage?: boolean;
+  magicBonus?: number;
+}
+
 export interface EquipmentItem {
   id: string;
+  catalogItemId?: string;
   name: string;
   category: EquipmentCategory;
   equipped: boolean;
+  tags?: string[];
   description?: string;
+  imageUrl?: string;
+  weightKg?: number;
+  costGp?: number;
+  armor?: ArmorSpec;
   effect?: Effect;
+}
+
+export interface CatalogItem {
+  id: string;
+  name: string;
+  category: EquipmentCategory;
+  tags: string[];
+  description?: string;
+  imageUrl?: string;
+  weightKg?: number;
+  costGp?: number;
+  armor?: ArmorSpec;
+  effect?: Effect;
+  isSystem: boolean;
+  createdBy?: string;
+  createdAt: string;
 }
 
 export interface ActionDefinition {
@@ -148,6 +182,10 @@ export interface Effect {
   modifiers: Modifier[];
   defenses?: DamageDefenseGrant[];
   hooks?: EffectHook[];
+  /** Tags that automatically receive advantage (e.g. "skill:stealth", "save:dex") */
+  advantageTags?: string[];
+  /** Tags that automatically receive disadvantage (e.g. "skill:stealth") */
+  disadvantageTags?: string[];
 }
 
 export interface BaseCharacter {
@@ -273,6 +311,8 @@ export interface EffectiveCharacter {
   };
   resources: Record<string, EffectiveResource>;
   defenses: Record<string, EffectiveDamageDefense>;
+  advantageTags: string[];
+  disadvantageTags: string[];
   variables: FormulaContext;
 }
 

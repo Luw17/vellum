@@ -1,15 +1,19 @@
 import {
   type ActionDefinition,
+  type ArmorSpec,
   type BaseCharacter,
   CORE_VERSION,
   DND5E_BASE_RULESET,
   type Effect,
   type EquipmentItem,
   STARTER_CLASS_CATALOG,
+  catalogItemToEquipment,
   computeEffectiveCharacter,
   evaluateFormula,
+  toggleEquipItem,
 } from "@vellum/core";
 import type { AccountStore, PublicUser } from "../auth/store.js";
+import type { ItemDatabaseStore } from "../items/store.js";
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -147,6 +151,60 @@ const MCP_TOOLS = [
       required: ["expression"],
     },
   },
+  {
+    name: "list_catalog_items",
+    description:
+      "Busca armaduras e itens na Database Geral compartilhada (D&D 5e padrão + itens customizados de campanhas).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        category: { type: "string" },
+        armorType: {
+          type: "string",
+          enum: ["light", "medium", "heavy", "shield", "custom", "all"],
+        },
+        query: { type: "string" },
+        tag: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "create_catalog_armor",
+    description:
+      "Cria uma nova armadura ou escudo personalizado na Database Geral compartilhada (disponível para todas as mesas).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        armorType: { type: "string", enum: ["light", "medium", "heavy", "shield"] },
+        baseAc: { type: "number" },
+        dexBonusCap: { type: ["number", "null"] },
+        minStrength: { type: "number" },
+        stealthDisadvantage: { type: "boolean" },
+        magicBonus: { type: "number" },
+        tags: { type: "array", items: { type: "string" } },
+        description: { type: "string" },
+        imageUrl: { type: "string" },
+        weightKg: { type: "number" },
+        costGp: { type: "number" },
+      },
+      required: ["name", "armorType", "baseAc"],
+    },
+  },
+  {
+    name: "equip_catalog_item",
+    description:
+      "Adiciona um item/armadura da Database Geral a uma ficha (com opção de já equipar, respeitando 1 armadura + 1 escudo).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        characterId: { type: "string" },
+        catalogItemId: { type: "string" },
+        equip: { type: "boolean" },
+      },
+      required: ["characterId", "catalogItemId"],
+    },
+  },
 ];
 
 function toolResult(data: unknown, isError = false) {
@@ -160,6 +218,7 @@ export function handleMcpRequest(
   accounts: AccountStore,
   user: PublicUser,
   body: JsonRpcRequest,
+  itemsDb?: ItemDatabaseStore,
 ): JsonRpcResponse | null {
   const id = body.id ?? null;
 
@@ -426,6 +485,87 @@ export function handleMcpRequest(
           : undefined;
         const rolled = evaluateFormula(expr, { context: eff?.variables });
         return { jsonrpc: "2.0", id, result: toolResult(rolled) };
+      }
+
+      case "list_catalog_items": {
+        if (!itemsDb) {
+          return { jsonrpc: "2.0", id, result: toolResult({ items: [] }) };
+        }
+        const items = itemsDb.list({
+          category: typeof args.category === "string" ? args.category : undefined,
+          armorType: typeof args.armorType === "string" ? args.armorType : undefined,
+          query: typeof args.query === "string" ? args.query : undefined,
+          tag: typeof args.tag === "string" ? args.tag : undefined,
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ items }) };
+      }
+
+      case "create_catalog_armor": {
+        if (!itemsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de itens indisponível." }, true),
+          };
+        }
+        const armorType = String(args.armorType ?? "medium") as ArmorSpec["armorType"];
+        const defaultCap = armorType === "light" ? null : armorType === "heavy" ? 0 : 2;
+        const dexBonusCap =
+          args.dexBonusCap === null
+            ? null
+            : typeof args.dexBonusCap === "number"
+              ? args.dexBonusCap
+              : defaultCap;
+        const item = itemsDb.create(user.username, {
+          name: String(args.name ?? "Armadura Customizada"),
+          category: armorType === "shield" ? "shield" : "armor",
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          description: typeof args.description === "string" ? args.description : undefined,
+          imageUrl: typeof args.imageUrl === "string" ? args.imageUrl : undefined,
+          weightKg: typeof args.weightKg === "number" ? args.weightKg : undefined,
+          costGp: typeof args.costGp === "number" ? args.costGp : undefined,
+          armor: {
+            armorType,
+            baseAc: Number(args.baseAc ?? 12),
+            dexBonusCap,
+            minStrength: typeof args.minStrength === "number" ? args.minStrength : undefined,
+            stealthDisadvantage: Boolean(args.stealthDisadvantage),
+            magicBonus: typeof args.magicBonus === "number" ? args.magicBonus : undefined,
+          },
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ item }) };
+      }
+
+      case "equip_catalog_item": {
+        if (!itemsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de itens indisponível." }, true),
+          };
+        }
+        const charId = String(args.characterId ?? "");
+        const catalogItemId = String(args.catalogItemId ?? "");
+        const existing = accounts.getCharacter(user.id, charId);
+        const catalogItem = itemsDb.get(catalogItemId);
+        if (!existing || !catalogItem) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou item do catálogo não encontrado." }, true),
+          };
+        }
+        const newInstance = catalogItemToEquipment(catalogItem, { equipped: false });
+        let nextEquip = [newInstance, ...(existing.equipment ?? [])];
+        if (args.equip !== false) {
+          nextEquip = toggleEquipItem(nextEquip, newInstance.id);
+        }
+        const updated: BaseCharacter = { ...existing, equipment: nextEquip };
+        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
+          classCatalog: STARTER_CLASS_CATALOG,
+        });
+        accounts.updateCharacter(user.id, existing.id, updated);
+        return { jsonrpc: "2.0", id, result: toolResult({ item: newInstance, effective }) };
       }
 
       default:

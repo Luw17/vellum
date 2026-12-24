@@ -259,14 +259,24 @@ export function rollSkillCheck(
     throw new Error(`Unknown skill "${skillId}" on character "${character.name}"`);
   }
 
+  const tags = ["check", "skill", `skill:${skillId}`, `attr:${skill.attributeId}`];
+  const extraAdvantageSources: AdvantageMode[] = [];
+  if (tags.some((t) => character.advantageTags.includes(t))) {
+    extraAdvantageSources.push("advantage");
+  }
+  if (tags.some((t) => character.disadvantageTags.includes(t))) {
+    extraAdvantageSources.push("disadvantage");
+  }
+
   return rollD20({
     label: `Perícia: ${skillId}`,
     target: "roll:check",
     baseBonusFormula: String(skill.bonus),
-    tags: ["check", "skill", `skill:${skillId}`, `attr:${skill.attributeId}`],
+    tags,
     effects,
     context: character.variables,
     advantage: options.advantage,
+    extraAdvantageSources,
     situational: options.situational,
     rng: options.rng,
   });

@@ -2,6 +2,7 @@ export const CORE_VERSION = "0.1.0";
 
 export * from "./types.js";
 export * from "./presets/dnd5e.js";
+export * from "./presets/armors.js";
 export * from "./presets/catalog.js";
 export * from "./formula/ast.js";
 export * from "./formula/rng.js";
