@@ -22,7 +22,8 @@ import {
 } from "@vellum/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccountBar } from "./components/AccountBar.js";
-import { BuffsEquipmentPanel } from "./components/BuffsEquipmentPanel.js";
+import { ArmorCatalogSection } from "./components/ArmorCatalogSection.js";
+import { BuffsPanel } from "./components/BuffsPanel.js";
 import { CombatPanel } from "./components/CombatPanel.js";
 import { GmPanel } from "./components/GmPanel.js";
 import { InitiativeBanner } from "./components/InitiativeBanner.js";
@@ -31,10 +32,18 @@ import { RollFeedPanel } from "./components/RollFeedPanel.js";
 import { RoomBarModal } from "./components/RoomBarModal.js";
 import { SheetPanel } from "./components/SheetPanel.js";
 import { StatusHeader } from "./components/StatusHeader.js";
+import {
+  CrownIcon,
+  D20Icon,
+  SheetIcon,
+  ShieldIcon,
+  SparklesIcon,
+  SwordIcon,
+} from "./components/VellumIcons.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useItemCatalog } from "./hooks/useItemCatalog.js";
 import { useRoomSocket } from "./hooks/useRoomSocket.js";
-import type { MobileTab, RollFeedEntry } from "./types.js";
+import type { MainTab, RollFeedEntry } from "./types.js";
 import { hapticCritical, hapticTap, hapticTurn } from "./utils/haptics.js";
 
 const STORAGE_KEY_CHAR = "vellum:v1:character";
@@ -76,8 +85,8 @@ export function App() {
   const [localCharacter, setLocalCharacter] = useState<BaseCharacter>(loadSavedCharacter);
   const [classCatalog, setClassCatalog] =
     useState<Record<string, ClassDefinition>>(loadSavedClasses);
-  const [mobileTab, setMobileTab] = useState<MobileTab>("combat");
-  const [desktopLeftTab, setDesktopLeftTab] = useState<"sheet" | "buffs" | "gm">("sheet");
+  const [activeTab, setActiveTab] = useState<MainTab>("sheet");
+  const [feedDrawerOpen, setFeedDrawerOpen] = useState(false);
 
   // Quick onboarding form when logged in with 0 characters
   const [firstCharName, setFirstCharName] = useState("");
@@ -92,8 +101,16 @@ export function App() {
   const [critDamageMode, setCritDamageMode] = useState(false);
   const [hiddenRollMode, setHiddenRollMode] = useState(false);
 
-  // Isolated feed state
+  // Isolated feed state + toast for last roll when drawer is closed
   const [feed, setFeed] = useState<RollFeedEntry[]>([]);
+  const [toastRoll, setToastRoll] = useState<RollFeedEntry | null>(null);
+
+  const showRollToast = useCallback((entry: RollFeedEntry) => {
+    setToastRoll(entry);
+    setTimeout(() => {
+      setToastRoll((curr) => (curr?.id === entry.id ? null : curr));
+    }, 4500);
+  }, []);
 
   const handleRemoteCharacterUpdate = useCallback(
     (updated: BaseCharacter) => {
@@ -123,15 +140,21 @@ export function App() {
     [auth.user, auth.activeCharacter, auth.saveCharacterDebounced],
   );
 
-  const handleRoomFeedEvent = useCallback((event: RollFeedEntry) => {
-    setFeed((prev) => [event, ...prev.slice(0, 99)]);
-    if (event.kind === "roll" && event.result?.isCritical) {
-      hapticCritical();
-      if (event.subtitle === "Ataque") {
-        setCritDamageMode(true);
+  const handleRoomFeedEvent = useCallback(
+    (event: RollFeedEntry) => {
+      setFeed((prev) => [event, ...prev.slice(0, 99)]);
+      if (event.kind === "roll") {
+        showRollToast(event);
+        if (event.result?.isCritical) {
+          hapticCritical();
+          if (event.subtitle === "Ataque") {
+            setCritDamageMode(true);
+          }
+        }
       }
-    }
-  }, []);
+    },
+    [showRollToast],
+  );
 
   const handleRoomFeedSnapshot = useCallback((events: RollFeedEntry[]) => {
     setFeed(events);
@@ -161,10 +184,19 @@ export function App() {
   useEffect(() => {
     if (!isGm) {
       setHiddenRollMode(false);
-      if (desktopLeftTab === "gm") setDesktopLeftTab("sheet");
-      if (mobileTab === "gm") setMobileTab("combat");
+      if (activeTab === "gm") setActiveTab("combat");
     }
-  }, [isGm, desktopLeftTab, mobileTab]);
+  }, [isGm, activeTab]);
+
+  // Close feed drawer with Escape key
+  useEffect(() => {
+    if (!feedDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFeedDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [feedDrawerOpen]);
 
   useEffect(() => {
     if (auth.user) return;
@@ -216,18 +248,17 @@ export function App() {
   };
 
   const pushLocalRoll = (title: string, result: RollResult, subtitle?: string) => {
-    setFeed((prev) => [
-      {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        timestamp: formatNow(),
-        kind: "roll",
-        senderName: character.name,
-        title,
-        subtitle,
-        result,
-      },
-      ...prev.slice(0, 49),
-    ]);
+    const entry: RollFeedEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: formatNow(),
+      kind: "roll",
+      senderName: character.name,
+      title,
+      subtitle,
+      result,
+    };
+    setFeed((prev) => [entry, ...prev.slice(0, 49)]);
+    showRollToast(entry);
   };
 
   const getSituational = () => ({
@@ -235,7 +266,6 @@ export function App() {
     advantage,
   });
 
-  // HP uses lightweight delta event when connected to a room
   const handleAdjustHp = (delta: number) => {
     const nextCurrent = Math.max(0, Math.min(effective.hp.max, character.hp.current + delta));
     const nextChar = { ...character, hp: { ...character.hp, current: nextCurrent } };
@@ -262,6 +292,10 @@ export function App() {
     }
   };
 
+  const handleUpdateXp = (nextXp: number) => {
+    updateCharacterAndSync((prev) => ({ ...prev, xp: Math.max(0, nextXp) }));
+  };
+
   const handleRest = (type: "short_rest" | "long_rest") => {
     updateCharacterAndSync((prev) => ({
       ...prev,
@@ -276,23 +310,6 @@ export function App() {
         return { ...res, current: max };
       }),
     }));
-  };
-
-  const handleResetDemo = () => {
-    const fresh = createDemoCharacter();
-    if (auth.user && auth.activeCharacter) {
-      const resetCopy = { ...fresh, id: auth.activeCharacter.id, name: auth.activeCharacter.name };
-      auth.saveCharacterDebounced(resetCopy);
-      if (room.isConnected) room.syncCharacter(resetCopy);
-    } else {
-      setLocalCharacter(fresh);
-      if (room.isConnected) room.syncCharacter(fresh);
-      else setFeed([]);
-    }
-    setClassCatalog(STARTER_CLASS_CATALOG);
-    setAdvantage("normal");
-    setSituationalFormula("");
-    setCritDamageMode(false);
   };
 
   const handleToggleResourcePip = (resourceId: string, nextCurrent: number) => {
@@ -392,7 +409,7 @@ export function App() {
     });
   };
 
-  // Roll handlers: authoritative on server when in a room, local fallback in solo mode
+  // Roll handlers
   const handleRollAttack = (action: ActionDefinition) => {
     hapticTap();
     if (room.isConnected) {
@@ -410,7 +427,10 @@ export function App() {
       classCatalog: effectiveCatalog,
       situational: getSituational(),
     });
-    if (result.isCritical) setCritDamageMode(true);
+    if (result.isCritical) {
+      hapticCritical();
+      setCritDamageMode(true);
+    }
     pushLocalRoll(action.name, result, "Ataque");
   };
 
@@ -439,6 +459,7 @@ export function App() {
   };
 
   const handleRollAttribute = (attributeId: string) => {
+    hapticTap();
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -465,6 +486,7 @@ export function App() {
   };
 
   const handleRollSave = (attributeId: string) => {
+    hapticTap();
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -484,6 +506,7 @@ export function App() {
   };
 
   const handleRollSkill = (skillId: string) => {
+    hapticTap();
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -503,6 +526,7 @@ export function App() {
   };
 
   const handleRollInitiative = () => {
+    hapticTap();
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -526,6 +550,7 @@ export function App() {
   };
 
   const handleRollCustomFormula = (expression: string) => {
+    hapticTap();
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -571,6 +596,26 @@ export function App() {
   if (!auth.user) {
     return <LandingHome onLogin={auth.login} onRegister={auth.register} />;
   }
+
+  const navTabs: Array<{ id: MainTab; label: string; badge?: number; icon: React.ReactNode }> = [
+    { id: "sheet", label: "Ficha", icon: <SheetIcon className="h-4 w-4" /> },
+    { id: "combat", label: "Combate", icon: <SwordIcon className="h-4 w-4" /> },
+    {
+      id: "equipment",
+      label: "Equipamentos",
+      badge: (character.equipment ?? []).filter((e) => e.equipped).length,
+      icon: <ShieldIcon className="h-4 w-4" />,
+    },
+    {
+      id: "buffs",
+      label: "Buffs",
+      badge: activeBuffCount,
+      icon: <SparklesIcon className="h-4 w-4" />,
+    },
+    ...(isGm
+      ? [{ id: "gm" as const, label: "Mestre", icon: <CrownIcon className="h-4 w-4" /> }]
+      : []),
+  ];
 
   return (
     <div className="flex min-h-dvh flex-col bg-stone-950 text-stone-100">
@@ -621,11 +666,13 @@ export function App() {
 
       {auth.user && !auth.loading && auth.characters.length === 0 ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-5">
+          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-6 shadow-xl">
             <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
               Bem-vindo, {auth.user.displayName}!
             </p>
-            <h1 className="mt-1 text-xl font-bold text-stone-100">Crie sua primeira ficha</h1>
+            <h1 className="font-display mt-1 text-2xl font-bold text-stone-100">
+              Crie sua primeira ficha
+            </h1>
             <p className="mt-1 text-xs text-stone-400">
               Suas fichas ficam salvas na sua conta e acessíveis no PC ou celular.
             </p>
@@ -686,277 +733,213 @@ export function App() {
         <>
           <StatusHeader
             effective={effective}
+            xp={character.xp}
             classCatalog={effectiveCatalog}
             activeBuffCount={activeBuffCount}
+            feedCount={feed.length}
+            lastRollTotal={lastRoll?.result?.total}
             onAdjustHp={handleAdjustHp}
             onAdjustTempHp={handleAdjustTempHp}
+            onUpdateXp={handleUpdateXp}
             onRest={handleRest}
-            onResetDemo={handleResetDemo}
+            onOpenFeedDrawer={() => setFeedDrawerOpen(true)}
           />
 
-          {/* Mobile quick toast of last roll when not on Feed tab */}
-          {lastRoll?.result && mobileTab !== "feed" && (
+          {/* Desktop Horizontal Navigation Bar (spacious, full width) */}
+          <nav className="hidden border-b border-stone-800/80 bg-stone-950/90 lg:block">
+            <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-5 py-2">
+              {navTabs.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      active
+                        ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
+                        : "text-stone-400 hover:bg-stone-900 hover:text-stone-100"
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                    {tab.badge !== undefined && tab.badge > 0 && (
+                      <span className="rounded-md bg-stone-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+          {/* Full-width spacious workspace for the active tab */}
+          <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-5 lg:pb-10">
+            {activeTab === "sheet" && (
+              <SheetPanel
+                ruleset={DND5E_BASE_RULESET}
+                base={character}
+                effective={effective}
+                classCatalog={effectiveCatalog}
+                onRollAttribute={handleRollAttribute}
+                onRollSave={handleRollSave}
+                onRollSkill={handleRollSkill}
+                onUpdateAttributeBase={handleUpdateAttributeBase}
+                onUpdateXp={handleUpdateXp}
+                onCycleSkillProficiency={handleCycleSkillProficiency}
+                onChangeClassLevel={handleChangeClassLevel}
+                onAddClassToCharacter={handleAddClassToCharacter}
+                onCreateCustomClass={handleCreateCustomClass}
+              />
+            )}
+
+            {activeTab === "combat" && (
+              <CombatPanel
+                effective={effective}
+                actions={character.actions ?? []}
+                advantage={advantage}
+                situationalFormula={situationalFormula}
+                critDamageMode={critDamageMode}
+                onChangeAdvantage={setAdvantage}
+                onChangeSituational={setSituationalFormula}
+                onToggleCritDamage={() => setCritDamageMode((prev) => !prev)}
+                onRollAttack={handleRollAttack}
+                onRollDamage={handleRollDamage}
+                onRollInitiative={handleRollInitiative}
+                onRollSkill={handleRollSkill}
+                onToggleResourcePip={handleToggleResourcePip}
+              />
+            )}
+
+            {activeTab === "equipment" && (
+              <ArmorCatalogSection
+                equipment={character.equipment ?? []}
+                catalogItems={itemCatalog.items}
+                strScore={effective.attributes.str?.score ?? 10}
+                currentUsername={auth.user?.username}
+                onToggleEquipment={handleToggleEquipment}
+                onRemoveEquipment={handleRemoveEquipment}
+                onAddEquipment={handleAddEquipment}
+                onCreateCatalogItem={itemCatalog.createItem}
+                onDeleteCatalogItem={itemCatalog.deleteItem}
+              />
+            )}
+
+            {activeTab === "buffs" && (
+              <BuffsPanel
+                effects={character.activeEffects}
+                onToggleEffect={handleToggleEffect}
+                onRemoveEffect={handleRemoveEffect}
+                onAddEffect={handleAddEffect}
+              />
+            )}
+
+            {activeTab === "gm" && isGm && (
+              <GmPanel
+                participants={room.participants}
+                characters={room.roomCharacters}
+                npcIds={room.npcIds}
+                combat={room.combat}
+                classCatalog={effectiveCatalog}
+                hiddenRollMode={hiddenRollMode}
+                onToggleHiddenRollMode={() => setHiddenRollMode((prev) => !prev)}
+                onToggleEffect={room.gmToggleEffect}
+                onAddEffect={room.gmAddEffect}
+                onRemoveEffect={room.gmRemoveEffect}
+                onStartCombat={room.gmStartCombat}
+                onEndCombat={room.gmEndCombat}
+                onNextTurn={room.gmNextTurn}
+                onSpawnNpc={room.gmSpawnNpc}
+                onRemoveNpc={room.gmRemoveNpc}
+                onApplyDamage={room.gmApplyDamage}
+              />
+            )}
+          </main>
+
+          {/* Floating Toast for latest roll when Drawer is closed */}
+          {toastRoll?.result && !feedDrawerOpen && (
             <button
               type="button"
-              onClick={() => setMobileTab("feed")}
-              className="mx-3 mt-2 flex items-center justify-between rounded-xl border border-stone-800 bg-stone-900/90 px-3 py-2 text-left lg:hidden"
+              onClick={() => {
+                setToastRoll(null);
+                setFeedDrawerOpen(true);
+              }}
+              className="fixed bottom-20 right-4 z-30 flex items-center gap-3 rounded-2xl border border-amber-500/50 bg-stone-900/95 px-4 py-3 text-left shadow-2xl backdrop-blur transition hover:border-amber-400 lg:bottom-5"
             >
-              <span className="truncate text-xs text-stone-300">
-                Última ({lastRoll.senderName ?? character.name}):{" "}
-                <strong className="text-stone-100">{lastRoll.title}</strong>
-              </span>
-              <span className="ml-2 font-mono text-base font-black text-amber-300">
-                {lastRoll.result.total}
-              </span>
+              <D20Icon className="h-5 w-5 text-amber-400" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-stone-400">
+                  {toastRoll.senderName} • {toastRoll.title}
+                </div>
+                <div className="text-xs text-amber-300">Clique para ver breakdown</div>
+              </div>
+              <div className="font-mono text-2xl font-black text-stone-50">
+                {toastRoll.result.total}
+              </div>
             </button>
           )}
 
-          {/* Main content: 1 column on Mobile (tabs), 3 columns on Desktop */}
-          <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-3 sm:px-4 lg:pb-6">
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              {/* Column 1 (Desktop): Sheet + Buffs + GM switcher */}
-              <div className="hidden lg:col-span-4 lg:flex lg:flex-col lg:gap-3">
-                <div
-                  className={`grid gap-1 rounded-xl border border-stone-800 bg-stone-900 p-1 ${
-                    isGm ? "grid-cols-3" : "grid-cols-2"
-                  }`}
-                >
+          {/* Slide-over Side Drawer for Roll Feed & Room Chat */}
+          {feedDrawerOpen && (
+            <div className="fixed inset-0 z-40 flex justify-end">
+              <button
+                type="button"
+                aria-label="Fechar painel de rolagens"
+                onClick={() => setFeedDrawerOpen(false)}
+                className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+              />
+              <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-stone-800 bg-stone-950 p-4 shadow-2xl">
+                <div className="mb-3 flex items-center justify-between border-b border-stone-800 pb-3">
+                  <div className="flex items-center gap-2">
+                    <D20Icon className="h-5 w-5 text-amber-400" />
+                    <h2 className="font-display text-sm font-bold uppercase tracking-wider text-stone-100">
+                      {room.isConnected ? "Sala & Rolagens" : "Histórico de Rolagens"}
+                    </h2>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setDesktopLeftTab("sheet")}
-                    className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                      desktopLeftTab === "sheet"
-                        ? "bg-stone-800 text-stone-100"
-                        : "text-stone-400 hover:text-stone-200"
-                    }`}
+                    onClick={() => setFeedDrawerOpen(false)}
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs font-semibold text-stone-300 hover:bg-stone-800"
                   >
-                    Ficha
+                    Fechar (Esc)
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDesktopLeftTab("buffs")}
-                    className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                      desktopLeftTab === "buffs"
-                        ? "bg-stone-800 text-stone-100"
-                        : "text-stone-400 hover:text-stone-200"
-                    }`}
-                  >
-                    Buffs ({activeBuffCount})
-                  </button>
-                  {isGm && (
-                    <button
-                      type="button"
-                      onClick={() => setDesktopLeftTab("gm")}
-                      className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                        desktopLeftTab === "gm"
-                          ? "bg-amber-500/20 text-amber-300"
-                          : "text-stone-400 hover:text-amber-200"
-                      }`}
-                    >
-                      Mestre
-                    </button>
-                  )}
                 </div>
-
-                {desktopLeftTab === "sheet" && (
-                  <SheetPanel
-                    ruleset={DND5E_BASE_RULESET}
-                    base={character}
-                    effective={effective}
-                    classCatalog={effectiveCatalog}
-                    onRollAttribute={handleRollAttribute}
-                    onRollSave={handleRollSave}
-                    onRollSkill={handleRollSkill}
-                    onUpdateAttributeBase={handleUpdateAttributeBase}
-                    onCycleSkillProficiency={handleCycleSkillProficiency}
-                    onChangeClassLevel={handleChangeClassLevel}
-                    onAddClassToCharacter={handleAddClassToCharacter}
-                    onCreateCustomClass={handleCreateCustomClass}
-                  />
-                )}
-                {desktopLeftTab === "buffs" && (
-                  <BuffsEquipmentPanel
-                    effects={character.activeEffects}
-                    equipment={character.equipment ?? []}
-                    catalogItems={itemCatalog.items}
-                    strScore={effective.attributes.str?.score ?? 10}
-                    currentUsername={auth.user?.username}
-                    onToggleEffect={handleToggleEffect}
-                    onRemoveEffect={handleRemoveEffect}
-                    onAddEffect={handleAddEffect}
-                    onToggleEquipment={handleToggleEquipment}
-                    onRemoveEquipment={handleRemoveEquipment}
-                    onAddEquipment={handleAddEquipment}
-                    onCreateCatalogItem={itemCatalog.createItem}
-                    onDeleteCatalogItem={itemCatalog.deleteItem}
-                  />
-                )}
-                {desktopLeftTab === "gm" && isGm && (
-                  <GmPanel
-                    participants={room.participants}
-                    characters={room.roomCharacters}
-                    npcIds={room.npcIds}
-                    combat={room.combat}
-                    classCatalog={effectiveCatalog}
+                <div className="min-h-0 flex-1">
+                  <RollFeedPanel
+                    entries={feed}
+                    isRoomConnected={room.isConnected}
                     hiddenRollMode={hiddenRollMode}
-                    onToggleHiddenRollMode={() => setHiddenRollMode((prev) => !prev)}
-                    onToggleEffect={room.gmToggleEffect}
-                    onAddEffect={room.gmAddEffect}
-                    onRemoveEffect={room.gmRemoveEffect}
-                    onStartCombat={room.gmStartCombat}
-                    onEndCombat={room.gmEndCombat}
-                    onNextTurn={room.gmNextTurn}
-                    onSpawnNpc={room.gmSpawnNpc}
-                    onRemoveNpc={room.gmRemoveNpc}
-                    onApplyDamage={room.gmApplyDamage}
-                  />
-                )}
-              </div>
-
-              {/* Column 2 (Desktop): Combat / Mobile active tab */}
-              <div className="lg:col-span-4">
-                <div className="hidden lg:block">
-                  <CombatPanel
-                    effective={effective}
-                    actions={character.actions ?? []}
-                    advantage={advantage}
-                    situationalFormula={situationalFormula}
-                    critDamageMode={critDamageMode}
-                    onChangeAdvantage={setAdvantage}
-                    onChangeSituational={setSituationalFormula}
-                    onToggleCritDamage={() => setCritDamageMode((prev) => !prev)}
-                    onRollAttack={handleRollAttack}
-                    onRollDamage={handleRollDamage}
-                    onRollInitiative={handleRollInitiative}
-                    onRollSkill={handleRollSkill}
-                    onToggleResourcePip={handleToggleResourcePip}
+                    onRollFormula={handleRollCustomFormula}
+                    onSendChat={room.sendChatMessage}
+                    onClearFeed={() => setFeed([])}
                   />
                 </div>
-
-                {/* Mobile views */}
-                <div className="lg:hidden">
-                  {mobileTab === "combat" && (
-                    <CombatPanel
-                      effective={effective}
-                      actions={character.actions ?? []}
-                      advantage={advantage}
-                      situationalFormula={situationalFormula}
-                      critDamageMode={critDamageMode}
-                      onChangeAdvantage={setAdvantage}
-                      onChangeSituational={setSituationalFormula}
-                      onToggleCritDamage={() => setCritDamageMode((prev) => !prev)}
-                      onRollAttack={handleRollAttack}
-                      onRollDamage={handleRollDamage}
-                      onRollInitiative={handleRollInitiative}
-                      onRollSkill={handleRollSkill}
-                      onToggleResourcePip={handleToggleResourcePip}
-                    />
-                  )}
-                  {mobileTab === "sheet" && (
-                    <SheetPanel
-                      ruleset={DND5E_BASE_RULESET}
-                      base={character}
-                      effective={effective}
-                      classCatalog={effectiveCatalog}
-                      onRollAttribute={handleRollAttribute}
-                      onRollSave={handleRollSave}
-                      onRollSkill={handleRollSkill}
-                      onUpdateAttributeBase={handleUpdateAttributeBase}
-                      onCycleSkillProficiency={handleCycleSkillProficiency}
-                      onChangeClassLevel={handleChangeClassLevel}
-                      onAddClassToCharacter={handleAddClassToCharacter}
-                      onCreateCustomClass={handleCreateCustomClass}
-                    />
-                  )}
-                  {mobileTab === "buffs" && (
-                    <BuffsEquipmentPanel
-                      effects={character.activeEffects}
-                      equipment={character.equipment ?? []}
-                      catalogItems={itemCatalog.items}
-                      strScore={effective.attributes.str?.score ?? 10}
-                      currentUsername={auth.user?.username}
-                      onToggleEffect={handleToggleEffect}
-                      onRemoveEffect={handleRemoveEffect}
-                      onAddEffect={handleAddEffect}
-                      onToggleEquipment={handleToggleEquipment}
-                      onRemoveEquipment={handleRemoveEquipment}
-                      onAddEquipment={handleAddEquipment}
-                      onCreateCatalogItem={itemCatalog.createItem}
-                      onDeleteCatalogItem={itemCatalog.deleteItem}
-                    />
-                  )}
-                  {mobileTab === "feed" && (
-                    <RollFeedPanel
-                      entries={feed}
-                      isRoomConnected={room.isConnected}
-                      hiddenRollMode={hiddenRollMode}
-                      onRollFormula={handleRollCustomFormula}
-                      onSendChat={room.sendChatMessage}
-                      onClearFeed={() => setFeed([])}
-                    />
-                  )}
-                  {mobileTab === "gm" && isGm && (
-                    <GmPanel
-                      participants={room.participants}
-                      characters={room.roomCharacters}
-                      npcIds={room.npcIds}
-                      combat={room.combat}
-                      classCatalog={effectiveCatalog}
-                      hiddenRollMode={hiddenRollMode}
-                      onToggleHiddenRollMode={() => setHiddenRollMode((prev) => !prev)}
-                      onToggleEffect={room.gmToggleEffect}
-                      onAddEffect={room.gmAddEffect}
-                      onRemoveEffect={room.gmRemoveEffect}
-                      onStartCombat={room.gmStartCombat}
-                      onEndCombat={room.gmEndCombat}
-                      onNextTurn={room.gmNextTurn}
-                      onSpawnNpc={room.gmSpawnNpc}
-                      onRemoveNpc={room.gmRemoveNpc}
-                      onApplyDamage={room.gmApplyDamage}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* Column 3 (Desktop): Roll Feed / Room Chat */}
-              <div className="hidden lg:col-span-4 lg:block">
-                <RollFeedPanel
-                  entries={feed}
-                  isRoomConnected={room.isConnected}
-                  hiddenRollMode={hiddenRollMode}
-                  onRollFormula={handleRollCustomFormula}
-                  onSendChat={room.sendChatMessage}
-                  onClearFeed={() => setFeed([])}
-                />
-              </div>
+              </aside>
             </div>
-          </main>
+          )}
 
           {/* Mobile Bottom Navigation Bar */}
           <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-800 bg-stone-950/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
-            <div className={`mx-auto grid max-w-md gap-1 ${isGm ? "grid-cols-5" : "grid-cols-4"}`}>
-              {(
-                [
-                  { id: "combat", label: "Combate" },
-                  { id: "sheet", label: "Ficha" },
-                  { id: "buffs", label: `Buffs (${activeBuffCount})` },
-                  { id: "feed", label: `Sala (${feed.length})` },
-                  ...(isGm ? ([{ id: "gm", label: "Mestre" }] as const) : []),
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setMobileTab(tab.id)}
-                  className={`rounded-xl py-2 text-xs font-bold transition ${
-                    mobileTab === tab.id
-                      ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
-                      : "text-stone-400 hover:text-stone-200"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className={`mx-auto grid max-w-lg gap-1 ${isGm ? "grid-cols-5" : "grid-cols-4"}`}>
+              {navTabs.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                      active
+                        ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
+                        : "text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    {tab.icon}
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </nav>
         </>

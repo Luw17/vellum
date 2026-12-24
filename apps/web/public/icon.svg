@@ -1,24 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1c1917" />
-      <stop offset="100%" stop-color="#0c0a09" />
+    <linearGradient id="v-bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#221e1b" />
+      <stop offset="55%" stop-color="#14110f" />
+      <stop offset="100%" stop-color="#090807" />
     </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fcd34d" />
-      <stop offset="100%" stop-color="#d97706" />
+    <radialGradient id="v-glow" cx="50%" cy="32%" r="58%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.22" />
+      <stop offset="60%" stop-color="#d97706" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#0c0a09" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="v-gold" x1="150" y1="112" x2="362" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="35%" stop-color="#fbbf24" />
+      <stop offset="72%" stop-color="#d97706" />
+      <stop offset="100%" stop-color="#92400e" />
+    </linearGradient>
+    <linearGradient id="v-gold-bright" x1="256" y1="96" x2="256" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="45%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="v-rim" x1="80" y1="60" x2="432" y2="452" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.55" />
+      <stop offset="50%" stop-color="#d97706" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#fcd34d" stop-opacity="0.4" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+
+  <!-- Obsidian app tile -->
+  <rect width="512" height="512" rx="112" fill="url(#v-bg)" />
+  <rect width="512" height="512" rx="112" fill="url(#v-glow)" />
+  <rect x="10" y="10" width="492" height="492" rx="102" stroke="url(#v-rim)" stroke-opacity="0.45" stroke-width="2.5" />
+
+  <!-- Subtle d20 icosahedron geometric frame -->
   <polygon
-    points="256,56 430,156 430,356 256,456 82,356 82,156"
-    fill="none"
-    stroke="url(#gold)"
-    stroke-opacity="0.28"
-    stroke-width="10"
+    points="256,58 428,157 428,355 256,454 84,355 84,157"
+    stroke="url(#v-rim)"
+    stroke-width="4"
+    stroke-linejoin="round"
   />
+  <!-- Inner d20 facet guidelines -->
+  <g stroke="#fbbf24" stroke-opacity="0.16" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="256" y1="58" x2="152" y2="162" />
+    <line x1="256" y1="58" x2="360" y2="162" />
+    <line x1="84" y1="157" x2="152" y2="162" />
+    <line x1="428" y1="157" x2="360" y2="162" />
+    <line x1="84" y1="355" x2="256" y2="394" />
+    <line x1="428" y1="355" x2="256" y2="394" />
+    <line x1="256" y1="454" x2="256" y2="394" />
+  </g>
+
+  <!-- Arcane 4-point star at the apex -->
   <path
-    d="M156 154 L204 154 L256 308 L308 154 L356 154 L280 374 L232 374 Z"
-    fill="url(#gold)"
+    d="M256 106 L263 131 L288 138 L263 145 L256 170 L249 145 L224 138 L249 131 Z"
+    fill="url(#v-gold-bright)"
   />
+
+  <!-- Sculpted Vellum V / Quill-Nib Crest -->
+  <!-- Left wing (bright gold bevel) -->
+  <path
+    d="M140 162 L196 162 L256 322 L256 394 L140 162 Z"
+    fill="url(#v-gold-bright)"
+  />
+  <!-- Right wing (deeper burnished gold for 3D facet contrast) -->
+  <path
+    d="M372 162 L316 162 L256 322 L256 394 L372 162 Z"
+    fill="url(#v-gold)"
+  />
+  <!-- Inner parchment/quill highlight spine -->
+  <path
+    d="M196 162 L214 162 L256 278 L298 162 L316 162 L256 322 Z"
+    fill="#fef3c7"
+    fill-opacity="0.38"
+  />
+  <!-- Quill-nib eye & slit cutout -->
+  <path
+    d="M256 310 L265 326 L256 342 L247 326 Z"
+    fill="#120f0d"
+  />
+  <rect x="254" y="340" width="4" height="54" fill="#120f0d" />
 </svg>

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { D20Icon, MobileRuneIcon, SparklesShieldIcon } from "./VellumIcons.js";
+import { VellumLogo } from "./VellumLogo.js";
 
 interface LandingHomeProps {
   onLogin: (username: string, password: string) => Promise<void>;
@@ -40,12 +42,7 @@ export function LandingHome({ onLogin, onRegister }: LandingHomeProps) {
       />
 
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 font-serif text-base font-black text-stone-950 shadow-md shadow-amber-500/20">
-            V
-          </div>
-          <span className="text-base font-bold tracking-tight text-stone-100">Vellum</span>
-        </div>
+        <VellumLogo size="md" />
         <span className="rounded-full border border-stone-800 bg-stone-900/80 px-3 py-1 text-[11px] font-medium text-stone-400">
           Mobile-First • D&D 5e Extensível
         </span>
@@ -58,7 +55,7 @@ export function LandingHome({ onLogin, onRegister }: LandingHomeProps) {
             Mesa de RPG leve, modular e em tempo real
           </div>
 
-          <h1 className="text-3xl font-black leading-tight tracking-tight text-stone-50 sm:text-5xl">
+          <h1 className="font-display text-3xl font-bold leading-tight tracking-tight text-stone-50 sm:text-5xl">
             Suas fichas, suas regras,{" "}
             <span className="bg-gradient-to-r from-amber-300 to-orange-400 bg-clip-text text-transparent">
               sem peso na mesa.
@@ -73,20 +70,29 @@ export function LandingHome({ onLogin, onRegister }: LandingHomeProps) {
 
           <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
             <div className="rounded-2xl border border-stone-800/90 bg-stone-900/60 p-3.5">
-              <div className="text-xs font-bold text-amber-300">Motor Data-Driven</div>
-              <p className="mt-1 text-xs leading-relaxed text-stone-400">
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                <SparklesShieldIcon className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>Motor Data-Driven</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-stone-400">
                 Pipeline de buffs, tags, multiclasse e fórmulas com breakdown transparente.
               </p>
             </div>
             <div className="rounded-2xl border border-stone-800/90 bg-stone-900/60 p-3.5">
-              <div className="text-xs font-bold text-amber-300">Salas em Tempo Real</div>
-              <p className="mt-1 text-xs leading-relaxed text-stone-400">
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                <D20Icon className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>Salas em Tempo Real</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-stone-400">
                 Rolagens autoritativas, tracker de iniciativa, NPCs e Visão do Mestre.
               </p>
             </div>
             <div className="rounded-2xl border border-stone-800/90 bg-stone-900/60 p-3.5">
-              <div className="text-xs font-bold text-amber-300">Feito para o Celular</div>
-              <p className="mt-1 text-xs leading-relaxed text-stone-400">
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                <MobileRuneIcon className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>Feito para o Celular</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-stone-400">
                 Rolagem em 1 toque, ajuste rápido 80/20 e tráfego leve por deltas.
               </p>
             </div>

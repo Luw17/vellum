@@ -1,5 +1,12 @@
-const CACHE_NAME = "vellum-shell-v1";
-const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "vellum-shell-v2";
+const SHELL_ASSETS = [
+  "/",
+  "/manifest.webmanifest",
+  "/favicon.svg",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)));
@@ -27,8 +34,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for hashed static assets
-  if (url.pathname.startsWith("/assets/") || url.pathname === "/icon.svg") {
+  // Cache-first for hashed static assets and brand icons
+  if (
+    url.pathname.startsWith("/assets/") ||
+    url.pathname === "/icon.svg" ||
+    url.pathname === "/favicon.svg" ||
+    url.pathname === "/icon-192.png" ||
+    url.pathname === "/icon-512.png"
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

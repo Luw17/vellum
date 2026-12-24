@@ -1,26 +1,38 @@
 import type { ClassDefinition, EffectiveCharacter } from "@vellum/core";
 import { useState } from "react";
+import { Tooltip } from "./Tooltip.js";
+import { D20Icon } from "./VellumIcons.js";
 
 interface StatusHeaderProps {
   effective: EffectiveCharacter;
+  xp?: number;
   classCatalog: Record<string, ClassDefinition>;
   activeBuffCount: number;
+  feedCount: number;
+  lastRollTotal?: number;
   onAdjustHp: (delta: number) => void;
   onAdjustTempHp: (value: number) => void;
+  onUpdateXp: (nextXp: number) => void;
   onRest: (type: "short_rest" | "long_rest") => void;
-  onResetDemo: () => void;
+  onOpenFeedDrawer: () => void;
 }
 
 export function StatusHeader({
   effective,
+  xp,
   classCatalog,
   activeBuffCount,
+  feedCount,
+  lastRollTotal,
   onAdjustHp,
   onAdjustTempHp,
+  onUpdateXp,
   onRest,
-  onResetDemo,
+  onOpenFeedDrawer,
 }: StatusHeaderProps) {
   const [hpMenuOpen, setHpMenuOpen] = useState(false);
+  const [xpMenuOpen, setXpMenuOpen] = useState(false);
+  const [xpDeltaInput, setXpDeltaInput] = useState("");
 
   const classSummary = effective.classes
     .map((entry) => {
@@ -34,66 +46,117 @@ export function StatusHeader({
     Math.min(100, Math.round((effective.hp.current / effective.hp.max) * 100)),
   );
 
+  const acBreakdown = effective.combat.acSteps
+    .filter((s) => s.applied)
+    .map((s) => `${s.label}: ${s.value}`)
+    .join(" | ");
+
+  const currentXp = xp ?? 0;
+
   return (
     <header className="sticky top-0 z-20 border-b border-stone-800 bg-stone-950/95 backdrop-blur">
-      <div className="mx-auto max-w-7xl px-3 py-2.5 sm:px-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                Vellum
-              </span>
-              <span className="text-stone-700">•</span>
-              <h1 className="truncate text-base font-bold text-stone-100">{effective.name}</h1>
-              <span className="hidden rounded-md bg-stone-900 px-1.5 py-0.5 text-xs text-stone-400 sm:inline">
-                Nv {effective.level}
-              </span>
+      <div className="mx-auto max-w-7xl px-3 py-2.5 sm:px-5">
+        <div className="flex items-center justify-between gap-3">
+          {/* Identity & Character */}
+          <div className="flex min-w-0 items-center gap-3">
+            <img src="/icon.svg" alt="Vellum" className="h-8 w-8 shrink-0 rounded-lg" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="font-display truncate text-base font-bold text-stone-100 sm:text-lg">
+                  {effective.name}
+                </h1>
+                <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+                  Nv {effective.level}
+                </span>
+                <Tooltip content="Pontos de Experiência (opcional). Clique para editar ou somar XP ganho na sessão.">
+                  <button
+                    type="button"
+                    onClick={() => setXpMenuOpen((prev) => !prev)}
+                    className="hidden rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] text-stone-300 transition hover:border-amber-500/40 hover:text-amber-200 sm:inline-flex"
+                  >
+                    XP {currentXp.toLocaleString("pt-BR")}
+                  </button>
+                </Tooltip>
+              </div>
+              <p className="truncate text-xs text-stone-400">{classSummary}</p>
             </div>
-            <p className="truncate text-xs text-stone-400">{classSummary}</p>
           </div>
 
+          {/* Core Stats + Feed Drawer Button */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-stone-400">CA</div>
-              <div className="font-mono text-sm font-bold text-stone-100">
-                {effective.combat.ac}
+            <Tooltip
+              align="right"
+              content={`Classe de Armadura (CA). Composição atual: ${acBreakdown || effective.combat.ac}`}
+            >
+              <div className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1 text-center">
+                <div className="text-[10px] uppercase tracking-wider text-stone-400">CA</div>
+                <div className="font-mono text-sm font-bold text-stone-100">
+                  {effective.combat.ac}
+                </div>
               </div>
-            </div>
-            <div className="hidden rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-center sm:block">
-              <div className="text-[10px] uppercase tracking-wider text-stone-400">PB</div>
-              <div className="font-mono text-sm font-bold text-amber-400">
-                +{effective.proficiencyBonus}
+            </Tooltip>
+
+            <Tooltip
+              align="right"
+              content="Bônus de Proficiência (PB): somado automaticamente em perícias, salvaguardas e ataques proficientes."
+            >
+              <div className="hidden rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1 text-center sm:block">
+                <div className="text-[10px] uppercase tracking-wider text-stone-400">PB</div>
+                <div className="font-mono text-sm font-bold text-amber-400">
+                  +{effective.proficiencyBonus}
+                </div>
               </div>
-            </div>
-            <div className="hidden rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-center md:block">
-              <div className="text-[10px] uppercase tracking-wider text-stone-400">Desl.</div>
-              <div className="font-mono text-sm font-bold text-stone-100">
-                {effective.combat.speed}m
+            </Tooltip>
+
+            <Tooltip
+              align="right"
+              content="Deslocamento por turno em metros. Armaduras pesadas reduzem -3m se você não atingir a Força mínima."
+            >
+              <div className="hidden rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1 text-center md:block">
+                <div className="text-[10px] uppercase tracking-wider text-stone-400">Desl.</div>
+                <div className="font-mono text-sm font-bold text-stone-100">
+                  {effective.combat.speed}m
+                </div>
               </div>
-            </div>
+            </Tooltip>
+
+            <Tooltip align="right" content="Recupera recursos de Descanso Curto.">
+              <button
+                type="button"
+                onClick={() => onRest("short_rest")}
+                className="hidden rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 md:inline-flex"
+              >
+                Desc. Curto
+              </button>
+            </Tooltip>
+
+            <Tooltip align="right" content="Recupera HP máximo e todos os recursos de descanso.">
+              <button
+                type="button"
+                onClick={() => onRest("long_rest")}
+                className="hidden rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 md:inline-flex"
+              >
+                Desc. Longo
+              </button>
+            </Tooltip>
+
+            {/* Slide-over Roll Feed / Chat Drawer toggle */}
             <button
               type="button"
-              onClick={() => onRest("short_rest")}
-              title="Descanso Curto"
-              className="hidden rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 sm:inline-flex"
+              onClick={onOpenFeedDrawer}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25"
             >
-              Desc. Curto
-            </button>
-            <button
-              type="button"
-              onClick={() => onRest("long_rest")}
-              title="Descanso Longo"
-              className="hidden rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 sm:inline-flex"
-            >
-              Desc. Longo
-            </button>
-            <button
-              type="button"
-              onClick={onResetDemo}
-              title="Restaurar ficha demo"
-              className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-            >
-              Reset
+              <D20Icon className="h-4 w-4 text-amber-300" />
+              <span className="hidden sm:inline">Rolagens & Chat</span>
+              {lastRollTotal !== undefined ? (
+                <span className="rounded-md bg-stone-950 px-1.5 py-0.5 font-mono text-[11px] text-amber-300">
+                  {lastRollTotal}
+                </span>
+              ) : (
+                <span className="rounded-md bg-stone-950 px-1.5 py-0.5 font-mono text-[11px] text-stone-400">
+                  {feedCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -103,7 +166,7 @@ export function StatusHeader({
           <button
             type="button"
             onClick={() => setHpMenuOpen((prev) => !prev)}
-            className="group flex flex-1 items-center gap-2.5 rounded-lg border border-stone-800 bg-stone-900/90 px-2.5 py-1.5 text-left transition hover:border-stone-700"
+            className="group flex flex-1 items-center gap-2.5 rounded-xl border border-stone-800 bg-stone-900/90 px-3 py-1.5 text-left transition hover:border-stone-700"
           >
             <span className="text-xs font-bold text-rose-400">HP</span>
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-stone-800">
@@ -115,14 +178,15 @@ export function StatusHeader({
             <span className="font-mono text-xs font-semibold text-stone-100">
               {effective.hp.current}/{effective.hp.max}
               {effective.hp.temp > 0 && (
-                <span className="ml-1 text-sky-400">(+{effective.hp.temp})</span>
+                <span className="ml-1 text-sky-400">(+{effective.hp.temp} temp)</span>
               )}
             </span>
           </button>
 
           {activeBuffCount > 0 && (
-            <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300">
-              {activeBuffCount} buff{activeBuffCount > 1 ? "s" : ""}
+            <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+              {activeBuffCount} buff{activeBuffCount > 1 ? "s" : ""} ativo
+              {activeBuffCount > 1 ? "s" : ""}
             </span>
           )}
         </div>
@@ -130,7 +194,7 @@ export function StatusHeader({
         {hpMenuOpen && (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900 p-2.5">
             <div className="flex items-center gap-1.5">
-              {[-5, -1, 1, 5].map((delta) => (
+              {[-10, -5, -1, 1, 5, 10].map((delta) => (
                 <button
                   key={delta}
                   type="button"
@@ -145,40 +209,82 @@ export function StatusHeader({
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-stone-300">
-              <span>Temp:</span>
-              <button
-                type="button"
-                onClick={() => onAdjustTempHp(Math.max(0, effective.hp.temp - 1))}
-                className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
-              >
-                -
-              </button>
-              <span className="w-6 text-center font-mono text-sky-400">{effective.hp.temp}</span>
-              <button
-                type="button"
-                onClick={() => onAdjustTempHp(effective.hp.temp + 1)}
-                className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
-              >
-                +
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5 sm:hidden">
+            <Tooltip content="HP Temporário absorve dano antes do HP real e não acumula com outra fonte.">
+              <div className="flex items-center gap-1.5 text-xs text-stone-300">
+                <span>HP Temp:</span>
+                <button
+                  type="button"
+                  onClick={() => onAdjustTempHp(Math.max(0, effective.hp.temp - 1))}
+                  className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
+                >
+                  -
+                </button>
+                <span className="w-6 text-center font-mono text-sky-400">{effective.hp.temp}</span>
+                <button
+                  type="button"
+                  onClick={() => onAdjustTempHp(effective.hp.temp + 1)}
+                  className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
+                >
+                  +
+                </button>
+              </div>
+            </Tooltip>
+            <div className="flex items-center gap-1.5 md:hidden">
               <button
                 type="button"
                 onClick={() => onRest("short_rest")}
                 className="rounded bg-stone-800 px-2 py-1 text-xs text-stone-200"
               >
-                Curto
+                Desc. Curto
               </button>
               <button
                 type="button"
                 onClick={() => onRest("long_rest")}
                 className="rounded bg-stone-800 px-2 py-1 text-xs text-stone-200"
               >
-                Longo
+                Desc. Longo
               </button>
             </div>
+          </div>
+        )}
+
+        {xpMenuOpen && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900 p-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-stone-300">XP atual (opcional):</span>
+              <input
+                type="number"
+                min={0}
+                value={currentXp}
+                onChange={(e) => onUpdateXp(Math.max(0, Number.parseInt(e.target.value, 10) || 0))}
+                className="w-28 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-xs text-amber-300"
+              />
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const delta = Number.parseInt(xpDeltaInput, 10);
+                if (!Number.isNaN(delta)) {
+                  onUpdateXp(Math.max(0, currentXp + delta));
+                  setXpDeltaInput("");
+                }
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <input
+                type="number"
+                value={xpDeltaInput}
+                onChange={(e) => setXpDeltaInput(e.target.value)}
+                placeholder="+300"
+                className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-xs text-stone-100"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-bold text-stone-950 hover:bg-amber-400"
+              >
+                Somar XP
+              </button>
+            </form>
           </div>
         )}
       </div>

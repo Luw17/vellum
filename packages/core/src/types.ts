@@ -192,6 +192,7 @@ export interface BaseCharacter {
   id: string;
   name: string;
   rulesetId: string;
+  xp?: number;
   classes: CharacterClassEntry[];
   attributes: Record<string, number>;
   savingThrows: Record<string, ProficiencyLevel>;

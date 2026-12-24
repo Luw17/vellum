@@ -1,6 +1,6 @@
 import type { RollResult } from "@vellum/core";
 
-export type MobileTab = "combat" | "sheet" | "buffs" | "feed" | "gm";
+export type MainTab = "combat" | "sheet" | "equipment" | "buffs" | "gm";
 
 export type ParticipantRole = "player" | "gm";
 

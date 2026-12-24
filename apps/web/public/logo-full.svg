@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 140" fill="none">
+  <defs>
+    <linearGradient id="l-bg" x1="16" y1="16" x2="124" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#221e1b" />
+      <stop offset="100%" stop-color="#090807" />
+    </linearGradient>
+    <linearGradient id="l-gold" x1="36" y1="30" x2="104" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="42%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="l-text" x1="156" y1="36" x2="480" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f5f0e6" />
+      <stop offset="65%" stop-color="#e7dfd1" />
+      <stop offset="100%" stop-color="#fcd34d" />
+    </linearGradient>
+  </defs>
+
+  <!-- Emblem Tile -->
+  <rect x="16" y="16" width="108" height="108" rx="24" fill="url(#l-bg)" stroke="#fbbf24" stroke-opacity="0.35" stroke-width="2" />
+  <g transform="translate(16, 16) scale(0.2109375)">
+    <polygon
+      points="256,58 428,157 428,355 256,454 84,355 84,157"
+      stroke="#fbbf24"
+      stroke-opacity="0.4"
+      stroke-width="7"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M256 106 L263 131 L288 138 L263 145 L256 170 L249 145 L224 138 L249 131 Z"
+      fill="#fef08a"
+    />
+    <path d="M140 162 L196 162 L256 322 L256 394 L140 162 Z" fill="url(#l-gold)" />
+    <path d="M372 162 L316 162 L256 322 L256 394 L372 162 Z" fill="#d97706" />
+    <path d="M256 310 L265 326 L256 342 L247 326 Z" fill="#120f0d" />
+    <rect x="254" y="340" width="4" height="54" fill="#120f0d" />
+  </g>
+
+  <!-- Editorial Wordmark -->
+  <text
+    x="152"
+    y="80"
+    fill="url(#l-text)"
+    font-family="Cinzel, Georgia, 'Times New Roman', serif"
+    font-size="56"
+    font-weight="700"
+    letter-spacing="10"
+  >VELLUM</text>
+  <text
+    x="155"
+    y="107"
+    fill="#a8a29e"
+    font-family="Inter, system-ui, -apple-system, sans-serif"
+    font-size="13"
+    font-weight="600"
+    letter-spacing="4.5"
+  >TABLETOP RPG ENGINE</text>
+</svg>
