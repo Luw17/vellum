@@ -1,4 +1,10 @@
-import type { Campaign, CampaignSettings, ClassDefinition, SkillDefinition } from "@vellum/core";
+import type {
+  Campaign,
+  CampaignPermissions,
+  CampaignSettings,
+  ClassDefinition,
+  SkillDefinition,
+} from "@vellum/core";
 import { useCallback, useEffect, useState } from "react";
 
 const ACTIVE_CAMPAIGN_KEY = "vellum:v1:activeCampaignId";
@@ -11,6 +17,12 @@ export interface PatchCampaignPayload {
   removeSkillId?: string;
   addDamageType?: string;
   upsertClass?: ClassDefinition;
+  updateMember?: {
+    userId: string;
+    role?: "gm" | "player";
+    permissions?: Partial<CampaignPermissions>;
+  };
+  removeMemberUserId?: string;
 }
 
 export function useCampaigns(token: string | null) {

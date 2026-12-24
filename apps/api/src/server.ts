@@ -81,6 +81,21 @@ const patchCampaignSchema = z.object({
   removeSkillId: z.string().trim().min(1).max(40).optional(),
   addDamageType: z.string().trim().min(1).max(40).optional(),
   upsertClass: z.record(z.unknown()).optional(),
+  updateMember: z
+    .object({
+      userId: z.string().min(1),
+      role: z.enum(["gm", "player"]).optional(),
+      permissions: z
+        .object({
+          manageRules: z.boolean().optional(),
+          manageCombat: z.boolean().optional(),
+          manageBuffs: z.boolean().optional(),
+          hiddenRolls: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  removeMemberUserId: z.string().min(1).optional(),
 });
 
 const updateCharacterSchema = z.object({

@@ -212,11 +212,19 @@ export interface CampaignSettings {
   useXp: boolean;
 }
 
+export interface CampaignPermissions {
+  manageRules: boolean;
+  manageCombat: boolean;
+  manageBuffs: boolean;
+  hiddenRolls: boolean;
+}
+
 export interface CampaignMember {
   userId: string;
   username: string;
   displayName: string;
   role: "gm" | "player";
+  permissions?: CampaignPermissions;
   joinedAt: string;
 }
 

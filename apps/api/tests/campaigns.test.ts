@@ -72,6 +72,29 @@ describe("Campaigns, table rules, and linked sheets/sessions (/api/campaigns)", 
     });
     expect(forbiddenPatch.statusCode).toBe(403);
 
+    // GM promotes player to GM (or grants granular permission)
+    const playerMember = updatedCamp.members.find((m) => m.username === "jogador1");
+    expect(playerMember).toBeDefined();
+    if (playerMember) {
+      const promoteRes = await app.inject({
+        method: "PATCH",
+        url: `/api/campaigns/${camp.id}`,
+        headers: { authorization: `Bearer ${gmToken}` },
+        payload: {
+          updateMember: {
+            userId: playerMember.userId,
+            role: "gm",
+          },
+        },
+      });
+      expect(promoteRes.statusCode).toBe(200);
+      const promoted = (promoteRes.json() as { campaign: Campaign }).campaign.members.find(
+        (m) => m.userId === playerMember.userId,
+      );
+      expect(promoted?.role).toBe("gm");
+      expect(promoted?.permissions?.manageRules).toBe(true);
+    }
+
     // 4. Player creates a character linked to this campaign
     const createChar = await app.inject({
       method: "POST",

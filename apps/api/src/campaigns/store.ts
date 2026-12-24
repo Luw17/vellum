@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   type Campaign,
+  type CampaignPermissions,
   type CampaignSettings,
   type ClassDefinition,
   DND5E_BASE_RULESET,
@@ -31,6 +32,20 @@ export interface CreateCampaignInput {
   settings?: Partial<CampaignSettings>;
 }
 
+export const GM_DEFAULT_PERMISSIONS: CampaignPermissions = {
+  manageRules: true,
+  manageCombat: true,
+  manageBuffs: true,
+  hiddenRolls: true,
+};
+
+export const PLAYER_DEFAULT_PERMISSIONS: CampaignPermissions = {
+  manageRules: false,
+  manageCombat: false,
+  manageBuffs: false,
+  hiddenRolls: false,
+};
+
 export interface PatchCampaignInput {
   name?: string;
   description?: string;
@@ -39,6 +54,12 @@ export interface PatchCampaignInput {
   removeSkillId?: string;
   addDamageType?: string;
   upsertClass?: ClassDefinition;
+  updateMember?: {
+    userId: string;
+    role?: "gm" | "player";
+    permissions?: Partial<CampaignPermissions>;
+  };
+  removeMemberUserId?: string;
 }
 
 export class CampaignStore {
@@ -106,7 +127,15 @@ export class CampaignStore {
 
   isGm(campaignId: string, userId: string): boolean {
     const camp = this.campaigns.get(campaignId);
-    return Boolean(camp?.members.some((m) => m.userId === userId && m.role === "gm"));
+    const member = camp?.members.find((m) => m.userId === userId);
+    return Boolean(member && (member.role === "gm" || member.permissions?.manageRules));
+  }
+
+  canManageMembers(campaignId: string, userId: string): boolean {
+    const camp = this.campaigns.get(campaignId);
+    if (!camp) return false;
+    if (camp.ownerUserId === userId) return true;
+    return Boolean(camp.members.some((m) => m.userId === userId && m.role === "gm"));
   }
 
   create(owner: PublicUser, input: CreateCampaignInput): Campaign {
@@ -133,6 +162,7 @@ export class CampaignStore {
           username: owner.username,
           displayName: owner.displayName,
           role: "gm",
+          permissions: { ...GM_DEFAULT_PERMISSIONS },
           joinedAt: new Date().toISOString(),
         },
       ],
@@ -165,6 +195,7 @@ export class CampaignStore {
         username: user.username,
         displayName: user.displayName,
         role: "player",
+        permissions: { ...PLAYER_DEFAULT_PERMISSIONS },
         joinedAt: new Date().toISOString(),
       });
       this.flush();
@@ -210,6 +241,42 @@ export class CampaignStore {
     }
     if (input.upsertClass) {
       camp.classCatalog[input.upsertClass.id] = input.upsertClass;
+    }
+
+    if (input.updateMember) {
+      if (!this.canManageMembers(campaignId, requesterUserId)) {
+        return { error: "forbidden" };
+      }
+      const target = camp.members.find((m) => m.userId === input.updateMember?.userId);
+      if (target && target.userId !== camp.ownerUserId) {
+        if (input.updateMember.role) {
+          target.role = input.updateMember.role;
+          if (!input.updateMember.permissions) {
+            target.permissions =
+              input.updateMember.role === "gm"
+                ? { ...GM_DEFAULT_PERMISSIONS }
+                : { ...PLAYER_DEFAULT_PERMISSIONS };
+          }
+        }
+        if (input.updateMember.permissions) {
+          const basePerms =
+            target.permissions ??
+            (target.role === "gm" ? GM_DEFAULT_PERMISSIONS : PLAYER_DEFAULT_PERMISSIONS);
+          target.permissions = {
+            ...basePerms,
+            ...input.updateMember.permissions,
+          };
+        }
+      }
+    }
+
+    if (input.removeMemberUserId) {
+      if (!this.canManageMembers(campaignId, requesterUserId)) {
+        return { error: "forbidden" };
+      }
+      if (input.removeMemberUserId !== camp.ownerUserId) {
+        camp.members = camp.members.filter((m) => m.userId !== input.removeMemberUserId);
+      }
     }
 
     // Keep linked session room ruleset & classCatalog in sync

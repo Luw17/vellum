@@ -9,11 +9,7 @@ interface CampaignHubProps {
   campaigns: Campaign[];
   loading: boolean;
   onSelectCampaign: (campaignId: string) => void;
-  onCreateCampaign: (input: {
-    name: string;
-    description?: string;
-    settings?: { defaultMaxAttunements?: number; useXp?: boolean };
-  }) => Promise<Campaign>;
+  onCreateCampaign: (input: { name: string; description?: string }) => Promise<Campaign>;
   onJoinCampaign: (code: string) => Promise<Campaign>;
   onLogout: () => Promise<void>;
 }
@@ -29,8 +25,6 @@ export function CampaignHub({
 }: CampaignHubProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [maxAttunements, setMaxAttunements] = useState("3");
-  const [useXp, setUseXp] = useState(true);
   const [joinCode, setJoinCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,10 +38,6 @@ export function CampaignHub({
       await onCreateCampaign({
         name: name.trim(),
         description: description.trim() || undefined,
-        settings: {
-          defaultMaxAttunements: Math.max(0, Number.parseInt(maxAttunements, 10) || 3),
-          useXp,
-        },
       });
       setName("");
       setDescription("");
@@ -237,8 +227,8 @@ export function CampaignHub({
                   + Criar Nova Campanha (Mestre)
                 </h2>
                 <p className="mt-0.5 text-xs text-stone-400">
-                  Defina as regras iniciais da mesa — você poderá adicionar perícias e classes
-                  depois.
+                  Dê um nome à sua mesa. Regras (sintonização, XP, perícias extras) e permissões dos
+                  jogadores ficam nas configurações da campanha.
                 </p>
               </div>
 
@@ -258,37 +248,6 @@ export function CampaignHub({
                 placeholder="Descrição ou sinopse (opcional)"
                 className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
               />
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="camp-attunement"
-                    className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
-                  >
-                    Limite de Sintonização
-                  </label>
-                  <input
-                    id="camp-attunement"
-                    type="number"
-                    min={0}
-                    max={10}
-                    value={maxAttunements}
-                    onChange={(e) => setMaxAttunements(e.target.value)}
-                    className="w-full rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100"
-                  />
-                </div>
-                <div className="flex items-end pb-2">
-                  <label className="flex items-center gap-2 text-xs text-stone-300">
-                    <input
-                      type="checkbox"
-                      checked={useXp}
-                      onChange={(e) => setUseXp(e.target.checked)}
-                      className="accent-amber-500"
-                    />
-                    Usar XP nas fichas
-                  </label>
-                </div>
-              </div>
 
               <button
                 type="submit"

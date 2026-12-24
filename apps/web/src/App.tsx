@@ -73,9 +73,10 @@ export function App() {
   const [firstCharTemplate, setFirstCharTemplate] = useState<"blank" | "demo">("blank");
 
   const activeCampaign = campaigns.activeCampaign;
-  const campaignRole: "gm" | "player" =
-    activeCampaign?.members.find((m) => m.userId === auth.user?.id)?.role ?? "player";
+  const myCampaignMember = activeCampaign?.members.find((m) => m.userId === auth.user?.id);
+  const campaignRole: "gm" | "player" = myCampaignMember?.role ?? "player";
   const isCampaignGm = campaignRole === "gm";
+  const canEditCampaignRules = isCampaignGm || Boolean(myCampaignMember?.permissions?.manageRules);
 
   // Characters scoped to the active campaign
   const campaignCharacters = useMemo(() => {
@@ -321,7 +322,7 @@ export function App() {
   };
 
   const handleCreateCustomClass = (classDef: ClassDefinition) => {
-    if (activeCampaign && isCampaignGm) {
+    if (activeCampaign && canEditCampaignRules) {
       void campaigns.patchCampaign(activeCampaign.id, { upsertClass: classDef });
     }
     updateCharacterAndSync((prev) => ({
@@ -921,7 +922,9 @@ export function App() {
             {activeTab === "campaign" && (
               <CampaignSettingsPanel
                 campaign={activeCampaign}
-                isGm={isCampaignGm}
+                currentUserId={auth.user.id}
+                canEditRules={canEditCampaignRules}
+                canManageMembers={isCampaignGm}
                 onPatchCampaign={campaigns.patchCampaign}
               />
             )}

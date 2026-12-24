@@ -1,18 +1,59 @@
-import type { Campaign } from "@vellum/core";
+import type { Campaign, CampaignMember, CampaignPermissions } from "@vellum/core";
 import { useState } from "react";
 import type { PatchCampaignPayload } from "../hooks/useCampaigns.js";
 import { Tooltip } from "./Tooltip.js";
-import { InfoIcon } from "./VellumIcons.js";
+import { CrownIcon, InfoIcon, ShieldIcon } from "./VellumIcons.js";
 
 interface CampaignSettingsPanelProps {
   campaign: Campaign;
-  isGm: boolean;
+  currentUserId: string;
+  canEditRules: boolean;
+  canManageMembers: boolean;
   onPatchCampaign: (campaignId: string, patch: PatchCampaignPayload) => Promise<Campaign>;
+}
+
+const PERMISSION_META: Array<{
+  key: keyof CampaignPermissions;
+  label: string;
+  tip: string;
+}> = [
+  {
+    key: "manageRules",
+    label: "Regras",
+    tip: "Editar limite de sintonização, XP, perícias extras e tipos de dano da campanha",
+  },
+  {
+    key: "manageCombat",
+    label: "Combate/NPCs",
+    tip: "Iniciar/avançar combate, gerar NPCs e aplicar dano assistido na sessão",
+  },
+  {
+    key: "manageBuffs",
+    label: "Buffs",
+    tip: "Aplicar ou remover efeitos/condições em fichas de outros jogadores",
+  },
+  {
+    key: "hiddenRolls",
+    label: "Rol. Ocultas",
+    tip: "Fazer rolagens secretas atrás do escudo do Mestre",
+  },
+];
+
+function resolveMemberPermissions(member: CampaignMember): CampaignPermissions {
+  const isGm = member.role === "gm";
+  return {
+    manageRules: member.permissions?.manageRules ?? isGm,
+    manageCombat: member.permissions?.manageCombat ?? isGm,
+    manageBuffs: member.permissions?.manageBuffs ?? isGm,
+    hiddenRolls: member.permissions?.hiddenRolls ?? isGm,
+  };
 }
 
 export function CampaignSettingsPanel({
   campaign,
-  isGm,
+  currentUserId,
+  canEditRules,
+  canManageMembers,
   onPatchCampaign,
 }: CampaignSettingsPanelProps) {
   const [copied, setCopied] = useState(false);
@@ -20,10 +61,23 @@ export function CampaignSettingsPanel({
   const [skillAttr, setSkillAttr] = useState("int");
   const [damageTypeName, setDamageTypeName] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
 
   const showFeedback = (msg: string) => {
+    setError(null);
     setFeedback(msg);
     setTimeout(() => setFeedback((curr) => (curr === msg ? null : curr)), 3500);
+  };
+
+  const runPatch = async (patch: PatchCampaignPayload, successMsg?: string) => {
+    setError(null);
+    try {
+      await onPatchCampaign(campaign.id, patch);
+      if (successMsg) showFeedback(successMsg);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao atualizar campanha.");
+    }
   };
 
   const handleCopyInvite = async () => {
@@ -45,32 +99,79 @@ export function CampaignSettingsPanel({
       .normalize("NFD")
       .replace(/\p{Diacritic}/gu, "")
       .replace(/[^a-z0-9]+/g, "_");
-    await onPatchCampaign(campaign.id, {
-      addSkill: { id, name: trimmed, defaultAttribute: skillAttr },
-    });
+    await runPatch(
+      { addSkill: { id, name: trimmed, defaultAttribute: skillAttr } },
+      `Perícia "${trimmed}" adicionada a todas as fichas da campanha.`,
+    );
     setSkillName("");
-    showFeedback(`Perícia "${trimmed}" adicionada a todas as fichas da campanha.`);
   };
 
   const handleAddDamageType = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = damageTypeName.trim().toLowerCase();
     if (!trimmed) return;
-    await onPatchCampaign(campaign.id, { addDamageType: trimmed });
+    await runPatch({ addDamageType: trimmed }, `Tipo de dano "${trimmed}" adicionado à campanha.`);
     setDamageTypeName("");
-    showFeedback(`Tipo de dano "${trimmed}" adicionado à campanha.`);
+  };
+
+  const handleToggleMemberRole = async (member: CampaignMember) => {
+    const nextRole = member.role === "gm" ? "player" : "gm";
+    setBusyMemberId(member.userId);
+    try {
+      await runPatch(
+        { updateMember: { userId: member.userId, role: nextRole } },
+        nextRole === "gm"
+          ? `${member.displayName} foi promovido(a) a Mestre.`
+          : `${member.displayName} agora é Jogador.`,
+      );
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handleTogglePermission = async (member: CampaignMember, key: keyof CampaignPermissions) => {
+    const current = resolveMemberPermissions(member);
+    setBusyMemberId(member.userId);
+    try {
+      await runPatch({
+        updateMember: {
+          userId: member.userId,
+          permissions: { [key]: !current[key] },
+        },
+      });
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handleRemoveMember = async (member: CampaignMember) => {
+    setBusyMemberId(member.userId);
+    try {
+      await runPatch(
+        { removeMemberUserId: member.userId },
+        `${member.displayName} foi removido(a) da campanha.`,
+      );
+    } finally {
+      setBusyMemberId(null);
+    }
   };
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex flex-col gap-5">
       {feedback && (
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
           {feedback}
         </div>
       )}
 
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
+          {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left (5 cols): Campaign Overview, Invite Code & Table Settings */}
+        {/* Left (5 cols): Campaign Overview, Invite Code & Table Rules */}
         <div className="flex flex-col gap-4 lg:col-span-5">
           <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
             <h2 className="font-display text-lg font-bold text-stone-100">{campaign.name}</h2>
@@ -95,38 +196,22 @@ export function CampaignSettingsPanel({
                 {copied ? "Copiado!" : "Copiar"}
               </button>
             </div>
-
-            <div className="mt-4">
-              <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                Membros ({campaign.members.length})
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {campaign.members.map((m) => (
-                  <span
-                    key={m.userId}
-                    className="rounded-full border border-stone-800 bg-stone-950 px-2.5 py-1 text-xs text-stone-300"
-                  >
-                    {m.displayName}{" "}
-                    <span className="text-[10px] text-amber-400">
-                      ({m.role === "gm" ? "Mestre" : "Jogador"})
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
           </div>
 
           {/* Table Rules */}
           <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-stone-300">
-                Regras da Campanha
-              </h3>
-              <Tooltip content="Alterações feitas pelo Mestre aqui refletem automaticamente em todas as fichas desta campanha.">
-                <span className="cursor-help text-stone-500">
-                  <InfoIcon />
-                </span>
-              </Tooltip>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-stone-300">
+                  Regras da Campanha
+                </h3>
+                <Tooltip content="Alterações feitas aqui refletem automaticamente em todas as fichas desta campanha.">
+                  <span className="cursor-help text-stone-500">
+                    <InfoIcon />
+                  </span>
+                </Tooltip>
+              </div>
+              {!canEditRules && <span className="text-[11px] text-stone-500">Somente leitura</span>}
             </div>
 
             <div className="mt-3 flex flex-col gap-3">
@@ -138,12 +223,12 @@ export function CampaignSettingsPanel({
                   <div className="text-[11px] text-stone-500">Padrão D&D 5e: 3 itens</div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {isGm ? (
+                  {canEditRules ? (
                     <>
                       <button
                         type="button"
                         onClick={() =>
-                          void onPatchCampaign(campaign.id, {
+                          void runPatch({
                             settings: {
                               defaultMaxAttunements: Math.max(
                                 0,
@@ -162,7 +247,7 @@ export function CampaignSettingsPanel({
                       <button
                         type="button"
                         onClick={() =>
-                          void onPatchCampaign(campaign.id, {
+                          void runPatch({
                             settings: {
                               defaultMaxAttunements: Math.min(
                                 10,
@@ -193,9 +278,9 @@ export function CampaignSettingsPanel({
                 </div>
                 <button
                   type="button"
-                  disabled={!isGm}
+                  disabled={!canEditRules}
                   onClick={() =>
-                    void onPatchCampaign(campaign.id, {
+                    void runPatch({
                       settings: { useXp: !campaign.settings.useXp },
                     })
                   }
@@ -212,19 +297,143 @@ export function CampaignSettingsPanel({
           </div>
         </div>
 
-        {/* Right (7 cols): Custom Skills & Damage Types */}
+        {/* Right (7 cols): Players & Permissions + Custom Skills & Damage Types */}
         <div className="flex flex-col gap-4 lg:col-span-7">
+          {/* Players & Permissions Management */}
+          <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-stone-300">
+                  Jogadores & Permissões ({campaign.members.length})
+                </h3>
+                <Tooltip content="Mestres podem promover outros jogadores a co-Mestre ou conceder permissões específicas (como editar regras ou gerenciar combate).">
+                  <span className="cursor-help text-stone-500">
+                    <InfoIcon />
+                  </span>
+                </Tooltip>
+              </div>
+              {!canManageMembers && (
+                <span className="text-[11px] text-stone-500">Somente Mestres gerenciam cargos</span>
+              )}
+            </div>
+
+            <div className="mt-3 flex flex-col gap-2.5">
+              {campaign.members.map((member) => {
+                const isOwner = member.userId === campaign.ownerUserId;
+                const isSelf = member.userId === currentUserId;
+                const isGmRole = member.role === "gm";
+                const perms = resolveMemberPermissions(member);
+                const editable = canManageMembers && !isOwner;
+                const isBusy = busyMemberId === member.userId;
+
+                return (
+                  <div
+                    key={member.userId}
+                    className="flex flex-col gap-2.5 rounded-xl border border-stone-800 bg-stone-950/90 p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            isOwner
+                              ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                              : isGmRole
+                                ? "bg-amber-500/15 text-amber-300"
+                                : "bg-stone-800 text-stone-300"
+                          }`}
+                        >
+                          {isOwner || isGmRole ? (
+                            <CrownIcon className="h-3 w-3" />
+                          ) : (
+                            <ShieldIcon className="h-3 w-3" />
+                          )}
+                          {isOwner ? "Dono" : isGmRole ? "Mestre" : "Jogador"}
+                        </span>
+                        <span className="truncate text-sm font-semibold text-stone-100">
+                          {member.displayName}
+                        </span>
+                        <span className="font-mono text-[11px] text-stone-500">
+                          @{member.username}
+                        </span>
+                        {isSelf && (
+                          <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
+                            você
+                          </span>
+                        )}
+                      </div>
+
+                      {editable && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleMemberRole(member)}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
+                              isGmRole
+                                ? "border border-stone-700 bg-stone-900 text-stone-300 hover:border-stone-600"
+                                : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-500/25"
+                            }`}
+                          >
+                            {isGmRole ? "Rebaixar p/ Jogador" : "Promover a Mestre"}
+                          </button>
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleRemoveMember(member)}
+                              className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                            >
+                              Remover
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Granular permissions */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                        Permissões:
+                      </span>
+                      {PERMISSION_META.map((perm) => {
+                        const active = isOwner ? true : perms[perm.key];
+                        return (
+                          <Tooltip key={perm.key} content={perm.tip}>
+                            <button
+                              type="button"
+                              disabled={!editable || isBusy}
+                              onClick={() => void handleTogglePermission(member, perm.key)}
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                                active
+                                  ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                                  : "border border-stone-800 bg-stone-900 text-stone-500"
+                              } ${editable ? "cursor-pointer hover:brightness-110" : "cursor-default"}`}
+                            >
+                              {active ? "✓ " : ""}
+                              {perm.label}
+                            </button>
+                          </Tooltip>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Custom Skills */}
           <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-stone-300">
                 Perícias da Campanha ({campaign.ruleset.skills.length})
               </h3>
-              {!isGm && (
-                <span className="text-[11px] text-stone-500">Somente o Mestre pode editar</span>
+              {!canEditRules && (
+                <span className="text-[11px] text-stone-500">Somente quem edita regras</span>
               )}
             </div>
 
-            {isGm && (
+            {canEditRules && (
               <form onSubmit={handleAddSkill} className="mt-3 flex flex-wrap gap-2">
                 <input
                   type="text"
@@ -268,12 +477,13 @@ export function CampaignSettingsPanel({
             </div>
           </div>
 
+          {/* Custom Damage Types */}
           <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-stone-300">
               Tipos de Dano da Campanha ({campaign.ruleset.damageTypes.length})
             </h3>
 
-            {isGm && (
+            {canEditRules && (
               <form onSubmit={handleAddDamageType} className="mt-3 flex gap-2">
                 <input
                   type="text"
