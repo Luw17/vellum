@@ -574,6 +574,7 @@ export function App() {
             user={auth.user}
             saving={auth.saving}
             characters={auth.characters}
+            apiKeys={auth.apiKeys}
             activeCharacterId={auth.activeCharacterId}
             classCatalog={effectiveCatalog}
             onLogin={auth.login}
@@ -590,6 +591,8 @@ export function App() {
               return created;
             }}
             onDeleteCharacter={auth.deleteCharacter}
+            onCreateApiKey={auth.createApiKey}
+            onRevokeApiKey={auth.revokeApiKey}
           />
         }
         onCreateRoom={room.createRoom}

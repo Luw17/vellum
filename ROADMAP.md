@@ -83,13 +83,13 @@ Objetivo: garantir que jogar pelo celular seja tão fluido quanto no computador.
 
 ---
 
-## Fase 6 — Servidor MCP do Vellum (Integração com Agentes IA) (Próxima)
+## Fase 6 — Servidor MCP do Vellum (Integração com Agentes IA) (Concluída — Base)
 
 Objetivo: expor a conta e as fichas do usuário via **Model Context Protocol (MCP)** para que um assistente IA consiga ler, criar e editar fichas, classes, habilidades, itens e buffs diretamente no Vellum.
 
-- [ ] Geração e gestão de **API Keys / Tokens pessoais** por conta de usuário (com revogação)
-- [ ] **Servidor MCP (`apps/mcp` ou endpoint MCP na `api`):** autenticação via token da conta do usuário
-- [ ] **Tools MCP de Leitura e Escrita:** listar/ler fichas, criar e editar personagens, cadastrar classes/subclasses, equipamentos, ações e buffs/debuffs (validados pelo `@vellum/core`)
+- [x] Geração e gestão de **API Keys / Tokens pessoais** por conta de usuário (com revogação)
+- [x] **Servidor MCP (endpoint `POST /mcp` na `api`):** autenticação via token da conta do usuário (`Authorization: Bearer vlm_...`)
+- [x] **Tools MCP de Leitura e Escrita:** `whoami`, `list_characters`, `get_character`, `create_character`, `update_character`, `delete_character`, `add_effect`, `add_action`, `add_equipment` e `roll_formula` (validados pelo `@vellum/core`)
 - [ ] **Tools MCP de Mesa (Mestre):** criar/gerenciar NPCs, consultar estado da sala e aplicar efeitos em cena
 
 ---

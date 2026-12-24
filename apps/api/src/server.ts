@@ -4,6 +4,7 @@ import { type BaseCharacter, CORE_VERSION } from "@vellum/core";
 import Fastify, { type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AccountStore, type PublicUser } from "./auth/store.js";
+import { handleMcpRequest } from "./mcp/handler.js";
 import { RoomHub } from "./rooms/hub.js";
 import type { ParticipantRole } from "./rooms/protocol.js";
 import { RoomStore } from "./rooms/store.js";
@@ -45,7 +46,11 @@ const updateCharacterSchema = z.object({
   character: z.record(z.unknown()),
 });
 
-function extractBearerToken(request: FastifyRequest): string | undefined {
+function extractAuthToken(request: FastifyRequest): string | undefined {
+  const apiKeyHeader = request.headers["x-api-key"];
+  if (typeof apiKeyHeader === "string" && apiKeyHeader.trim()) {
+    return apiKeyHeader.trim();
+  }
   const header = request.headers.authorization;
   if (!header) return undefined;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
@@ -70,7 +75,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   const hub = new RoomHub(store);
 
   const requireAuth = (request: FastifyRequest): PublicUser | null => {
-    return accounts.getUserByToken(extractBearerToken(request));
+    return accounts.getUserByToken(extractAuthToken(request));
   };
 
   app.register(cors, { origin: true });
@@ -116,7 +121,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   });
 
   app.post("/api/auth/logout", async (request, reply) => {
-    const token = extractBearerToken(request);
+    const token = extractAuthToken(request);
     if (token) accounts.logout(token);
     return reply.status(204).send();
   });
@@ -125,6 +130,67 @@ export function buildServer(options: BuildServerOptions = {}) {
     const user = requireAuth(request);
     if (!user) return reply.status(401).send({ error: "Não autenticado." });
     return { user };
+  });
+
+  // --- Personal API Keys (for MCP Server) ---
+  app.get("/api/auth/api-keys", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    return { apiKeys: accounts.listApiKeys(user.id) };
+  });
+
+  app.post("/api/auth/api-keys", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const body = (request.body ?? {}) as { label?: string };
+    const created = accounts.createApiKey(user.id, body.label);
+    return reply.status(201).send(created);
+  });
+
+  app.delete("/api/auth/api-keys/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const revoked = accounts.revokeApiKey(user.id, id);
+    if (!revoked) return reply.status(404).send({ error: "Chave não encontrada." });
+    return reply.status(204).send();
+  });
+
+  // --- MCP Streamable HTTP Endpoint (/mcp) ---
+  app.post("/mcp", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) {
+      return reply.status(401).send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32001, message: "Unauthorized: forneça Authorization: Bearer vlm_..." },
+      });
+    }
+
+    const body = request.body as {
+      jsonrpc?: string;
+      id?: string | number | null;
+      method?: string;
+      params?: Record<string, unknown>;
+    };
+    if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
+      return reply.status(400).send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Invalid JSON-RPC 2.0 request" },
+      });
+    }
+
+    const response = handleMcpRequest(accounts, user, {
+      jsonrpc: "2.0",
+      id: body.id,
+      method: body.method,
+      params: body.params,
+    });
+    if (response === null) {
+      return reply.status(202).send();
+    }
+    return reply.status(200).send(response);
   });
 
   // --- User Characters CRUD ---

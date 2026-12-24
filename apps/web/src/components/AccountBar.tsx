@@ -1,11 +1,12 @@
 import type { BaseCharacter, ClassDefinition } from "@vellum/core";
 import { useState } from "react";
-import type { AuthUser } from "../hooks/useAuth.js";
+import type { AccountApiKey, AuthUser } from "../hooks/useAuth.js";
 
 interface AccountBarProps {
   user: AuthUser | null;
   saving: boolean;
   characters: BaseCharacter[];
+  apiKeys: AccountApiKey[];
   activeCharacterId: string | null;
   classCatalog: Record<string, ClassDefinition>;
   onLogin: (username: string, password: string) => Promise<void>;
@@ -18,12 +19,15 @@ interface AccountBarProps {
     classId?: string;
   }) => Promise<BaseCharacter>;
   onDeleteCharacter: (id: string) => Promise<void>;
+  onCreateApiKey: (label?: string) => Promise<{ apiKey: AccountApiKey; key: string }>;
+  onRevokeApiKey: (id: string) => Promise<void>;
 }
 
 export function AccountBar({
   user,
   saving,
   characters,
+  apiKeys,
   activeCharacterId,
   classCatalog,
   onLogin,
@@ -32,6 +36,8 @@ export function AccountBar({
   onSelectCharacter,
   onCreateCharacter,
   onDeleteCharacter,
+  onCreateApiKey,
+  onRevokeApiKey,
 }: AccountBarProps) {
   const [open, setOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -45,6 +51,8 @@ export function AccountBar({
   const [newCharName, setNewCharName] = useState("");
   const [newCharClass, setNewCharClass] = useState("fighter");
   const [newCharTemplate, setNewCharTemplate] = useState<"blank" | "demo">("blank");
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -293,6 +301,79 @@ export function AccountBar({
                   {busy ? "Criando..." : "+ Criar Ficha"}
                 </button>
               </form>
+
+              {/* Personal MCP API Keys */}
+              <div className="flex flex-col gap-2 border-t border-stone-800 pt-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                    Chaves MCP (Agente IA)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const created = await onCreateApiKey("Antigravity MCP");
+                      setRevealedKey(created.key);
+                      setCopiedKey(false);
+                    }}
+                    className="text-[11px] font-semibold text-amber-400 hover:text-amber-300"
+                  >
+                    + Gerar Chave
+                  </button>
+                </div>
+
+                {revealedKey && (
+                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2 text-[11px]">
+                    <p className="font-semibold text-amber-200">
+                      Copie agora (não será exibida novamente):
+                    </p>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <code className="flex-1 truncate rounded bg-stone-950 px-1.5 py-1 font-mono text-[10px] text-amber-300">
+                        {revealedKey}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(revealedKey);
+                            setCopiedKey(true);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="rounded bg-amber-500 px-2 py-1 text-[10px] font-bold text-stone-950"
+                      >
+                        {copiedKey ? "OK!" : "Copiar"}
+                      </button>
+                    </div>
+                    <p className="mt-1 font-mono text-[10px] text-stone-400">
+                      Endpoint: {window.location.origin}/mcp
+                    </p>
+                  </div>
+                )}
+
+                {apiKeys.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    {apiKeys.map((k) => (
+                      <div
+                        key={k.id}
+                        className="flex items-center justify-between rounded-lg bg-stone-900 px-2 py-1 text-[11px]"
+                      >
+                        <span className="truncate font-mono text-stone-300">
+                          {k.label} ({k.prefix})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void onRevokeApiKey(k.id)}
+                          title="Revogar chave"
+                          className="ml-2 text-stone-500 hover:text-rose-400"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

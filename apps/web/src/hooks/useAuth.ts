@@ -8,6 +8,13 @@ export interface AuthUser {
   createdAt: string;
 }
 
+export interface AccountApiKey {
+  id: string;
+  label: string;
+  prefix: string;
+  createdAt: string;
+}
+
 const TOKEN_KEY = "vellum:v1:authToken";
 const ACTIVE_CHAR_KEY = "vellum:v1:activeCharacterId";
 
@@ -23,6 +30,7 @@ export function useAuth() {
   const [token, setToken] = useState<string | null>(readToken);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [characters, setCharacters] = useState<BaseCharacter[]>([]);
+  const [apiKeys, setApiKeys] = useState<AccountApiKey[]>([]);
   const [activeCharacterId, setActiveCharacterId] = useState<string | null>(() => {
     try {
       return localStorage.getItem(ACTIVE_CHAR_KEY);
@@ -70,6 +78,11 @@ export function useAuth() {
             if (prev && charsData.characters.some((c) => c.id === prev)) return prev;
             return charsData.characters[0]?.id ?? null;
           });
+        }
+        const keysRes = await fetch("/api/auth/api-keys", { headers: authHeaders(authToken) });
+        if (keysRes.ok) {
+          const keysData = (await keysRes.json()) as { apiKeys: AccountApiKey[] };
+          setApiKeys(keysData.apiKeys);
         }
       } finally {
         setLoading(false);
@@ -221,6 +234,36 @@ export function useAuth() {
     [token, authHeaders],
   );
 
+  const createApiKey = useCallback(
+    async (label?: string): Promise<{ apiKey: AccountApiKey; key: string }> => {
+      if (!token) throw new Error("Faça login para gerar uma chave MCP.");
+      const res = await fetch("/api/auth/api-keys", {
+        method: "POST",
+        headers: authHeaders(token),
+        body: JSON.stringify({ label: label?.trim() || "Chave MCP" }),
+      });
+      if (!res.ok) throw new Error("Não foi possível gerar a chave MCP.");
+      const data = (await res.json()) as { apiKey: AccountApiKey; key: string };
+      setApiKeys((prev) => [data.apiKey, ...prev]);
+      return data;
+    },
+    [token, authHeaders],
+  );
+
+  const revokeApiKey = useCallback(
+    async (keyId: string) => {
+      if (!token) return;
+      const res = await fetch(`/api/auth/api-keys/${encodeURIComponent(keyId)}`, {
+        method: "DELETE",
+        headers: authHeaders(token),
+      });
+      if (res.ok) {
+        setApiKeys((prev) => prev.filter((k) => k.id !== keyId));
+      }
+    },
+    [token, authHeaders],
+  );
+
   const activeCharacter = characters.find((c) => c.id === activeCharacterId) ?? null;
 
   return {
@@ -229,6 +272,7 @@ export function useAuth() {
     loading,
     saving,
     characters,
+    apiKeys,
     activeCharacter,
     activeCharacterId,
     selectCharacter: setActiveCharacterId,
@@ -238,5 +282,7 @@ export function useAuth() {
     createCharacter,
     saveCharacterDebounced,
     deleteCharacter,
+    createApiKey,
+    revokeApiKey,
   };
 }

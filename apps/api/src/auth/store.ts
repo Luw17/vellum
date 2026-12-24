@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type BaseCharacter, createDemoCharacter } from "@vellum/core";
@@ -21,6 +21,18 @@ interface StoredSession {
   createdAt: string;
 }
 
+export interface PublicApiKey {
+  id: string;
+  label: string;
+  prefix: string;
+  createdAt: string;
+}
+
+interface StoredApiKey extends PublicApiKey {
+  userId: string;
+  keyHash: string;
+}
+
 export interface StoredCharacter {
   id: string;
   ownerUserId: string;
@@ -31,7 +43,12 @@ export interface StoredCharacter {
 interface AccountsDiskData {
   users: Record<string, StoredUser>;
   sessions: Record<string, StoredSession>;
+  apiKeys?: Record<string, StoredApiKey>;
   characters: Record<string, StoredCharacter>;
+}
+
+function hashApiKey(rawKey: string): string {
+  return createHash("sha256").update(rawKey).digest("hex");
 }
 
 function hashPassword(password: string, salt: string): string {
@@ -91,6 +108,8 @@ export class AccountStore {
   private users = new Map<string, StoredUser>();
   private usernameIndex = new Map<string, string>();
   private sessions = new Map<string, StoredSession>();
+  private apiKeys = new Map<string, StoredApiKey>();
+  private apiKeyHashIndex = new Map<string, string>();
   private characters = new Map<string, StoredCharacter>();
   private persistPath: string | null;
 
@@ -112,6 +131,10 @@ export class AccountStore {
       for (const session of Object.values(data.sessions ?? {})) {
         this.sessions.set(session.token, session);
       }
+      for (const key of Object.values(data.apiKeys ?? {})) {
+        this.apiKeys.set(key.id, key);
+        this.apiKeyHashIndex.set(key.keyHash, key.id);
+      }
       for (const char of Object.values(data.characters ?? {})) {
         this.characters.set(char.id, char);
       }
@@ -127,6 +150,7 @@ export class AccountStore {
       const payload: AccountsDiskData = {
         users: Object.fromEntries(this.users.entries()),
         sessions: Object.fromEntries(this.sessions.entries()),
+        apiKeys: Object.fromEntries(this.apiKeys.entries()),
         characters: Object.fromEntries(this.characters.entries()),
       };
       const tmp = `${this.persistPath}.tmp`;
@@ -211,10 +235,76 @@ export class AccountStore {
 
   getUserByToken(token: string | undefined): PublicUser | null {
     if (!token) return null;
+    if (token.startsWith("vlm_")) {
+      return this.getUserByApiKey(token);
+    }
     const session = this.sessions.get(token);
     if (!session) return null;
     const user = this.users.get(session.userId);
     return user ? this.toPublicUser(user) : null;
+  }
+
+  createApiKey(userId: string, labelRaw?: string): { apiKey: PublicApiKey; key: string } {
+    const id = `key-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+    const rawKey = `vlm_${randomBytes(24).toString("hex")}`;
+    const keyHash = hashApiKey(rawKey);
+    const stored: StoredApiKey = {
+      id,
+      userId,
+      label: labelRaw?.trim() || "Chave MCP",
+      prefix: `${rawKey.slice(0, 12)}…`,
+      keyHash,
+      createdAt: new Date().toISOString(),
+    };
+    this.apiKeys.set(id, stored);
+    this.apiKeyHashIndex.set(keyHash, id);
+    this.flush();
+    return {
+      apiKey: {
+        id: stored.id,
+        label: stored.label,
+        prefix: stored.prefix,
+        createdAt: stored.createdAt,
+      },
+      key: rawKey,
+    };
+  }
+
+  listApiKeys(userId: string): PublicApiKey[] {
+    return Array.from(this.apiKeys.values())
+      .filter((k) => k.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((k) => ({
+        id: k.id,
+        label: k.label,
+        prefix: k.prefix,
+        createdAt: k.createdAt,
+      }));
+  }
+
+  revokeApiKey(userId: string, keyId: string): boolean {
+    const existing = this.apiKeys.get(keyId);
+    if (!existing || existing.userId !== userId) return false;
+    this.apiKeys.delete(keyId);
+    this.apiKeyHashIndex.delete(existing.keyHash);
+    this.flush();
+    return true;
+  }
+
+  getUserByApiKey(rawKey: string | undefined): PublicUser | null {
+    if (!rawKey) return null;
+    const keyId = this.apiKeyHashIndex.get(hashApiKey(rawKey.trim()));
+    if (!keyId) return null;
+    const stored = this.apiKeys.get(keyId);
+    if (!stored) return null;
+    const user = this.users.get(stored.userId);
+    return user ? this.toPublicUser(user) : null;
+  }
+
+  getCharacter(userId: string, characterId: string): BaseCharacter | null {
+    const existing = this.characters.get(characterId);
+    if (!existing || existing.ownerUserId !== userId) return null;
+    return existing.character;
   }
 
   listCharacters(userId: string): BaseCharacter[] {
