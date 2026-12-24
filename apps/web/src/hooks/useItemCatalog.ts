@@ -1,15 +1,26 @@
-import type { ArmorSpec, CatalogItem, EquipmentCategory } from "@vellum/core";
+import type {
+  AccessorySlot,
+  ArmorSpec,
+  CatalogItem,
+  Effect,
+  EquipmentCategory,
+  ItemRarity,
+} from "@vellum/core";
 import { useCallback, useEffect, useState } from "react";
 
-export interface CreateCustomArmorPayload {
+export interface CreateCustomItemPayload {
   name: string;
   category: EquipmentCategory;
+  rarity?: ItemRarity;
+  accessorySlot?: AccessorySlot;
+  requiresAttunement?: boolean;
   tags: string[];
   description?: string;
   imageUrl?: string;
   weightKg?: number;
   costGp?: number;
-  armor: ArmorSpec;
+  armor?: ArmorSpec;
+  effect?: Effect;
 }
 
 export function useItemCatalog(token: string | null) {
@@ -34,7 +45,7 @@ export function useItemCatalog(token: string | null) {
   }, [refresh]);
 
   const createItem = useCallback(
-    async (payload: CreateCustomArmorPayload): Promise<CatalogItem> => {
+    async (payload: CreateCustomItemPayload): Promise<CatalogItem> => {
       if (!token) throw new Error("Faça login para salvar na database geral.");
       const res = await fetch("/api/items", {
         method: "POST",

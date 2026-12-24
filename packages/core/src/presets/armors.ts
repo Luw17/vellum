@@ -59,7 +59,11 @@ export function buildArmorEffect(
 }
 
 /**
- * Toggles equip state while enforcing 1 body armor (light/medium/heavy) and 1 shield equipped at a time.
+ * Toggles equip state while enforcing:
+ * - 1 body armor (light/medium/heavy)
+ * - 1 shield
+ * - 1 accessory per named slot (cloak, boots, gloves, belt, head, amulet)
+ * - up to 2 rings simultaneously
  */
 export function toggleEquipItem(equipment: EquipmentItem[], itemId: string): EquipmentItem[] {
   const target = equipment.find((item) => item.id === itemId);
@@ -70,6 +74,18 @@ export function toggleEquipItem(equipment: EquipmentItem[], itemId: string): Equ
   const isBodyArmor =
     targetArmorType === "light" || targetArmorType === "medium" || targetArmorType === "heavy";
   const isShield = targetArmorType === "shield" || target.category === "shield";
+  const targetSlot = target.accessorySlot;
+
+  // For rings (max 2 equipped), find the oldest equipped ring to unequip if already at 2
+  let ringToUnequipId: string | null = null;
+  if (willEquip && targetSlot === "ring") {
+    const equippedRings = equipment.filter(
+      (i) => i.equipped && i.accessorySlot === "ring" && i.id !== itemId,
+    );
+    if (equippedRings.length >= 2) {
+      ringToUnequipId = equippedRings[equippedRings.length - 1]?.id ?? null;
+    }
+  }
 
   return equipment.map((item) => {
     if (item.id === itemId) {
@@ -88,6 +104,17 @@ export function toggleEquipItem(equipment: EquipmentItem[], itemId: string): Equ
     if (isShield && itemIsShield) {
       return { ...item, equipped: false };
     }
+    if (ringToUnequipId && item.id === ringToUnequipId) {
+      return { ...item, equipped: false };
+    }
+    if (
+      targetSlot &&
+      targetSlot !== "ring" &&
+      targetSlot !== "other" &&
+      item.accessorySlot === targetSlot
+    ) {
+      return { ...item, equipped: false };
+    }
     return item;
   });
 }
@@ -102,6 +129,9 @@ export function catalogItemToEquipment(
     name: catalogItem.name,
     category: catalogItem.category,
     equipped: options.equipped ?? false,
+    rarity: catalogItem.rarity,
+    accessorySlot: catalogItem.accessorySlot,
+    requiresAttunement: catalogItem.requiresAttunement,
     tags: [...catalogItem.tags],
     description: catalogItem.description,
     imageUrl: catalogItem.imageUrl,

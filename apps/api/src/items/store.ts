@@ -2,16 +2,21 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  type AccessorySlot,
   type ArmorSpec,
   type CatalogItem,
-  DND5E_STANDARD_ARMORS,
+  DND5E_STANDARD_ITEMS,
   type Effect,
   type EquipmentCategory,
+  type ItemRarity,
 } from "@vellum/core";
 
 export interface CreateCatalogItemInput {
   name: string;
   category: EquipmentCategory;
+  rarity?: ItemRarity;
+  accessorySlot?: AccessorySlot;
+  requiresAttunement?: boolean;
   tags?: string[];
   description?: string;
   imageUrl?: string;
@@ -71,7 +76,7 @@ export class ItemDatabaseStore {
       ...Array.from(this.customItems.values()).sort((a, b) =>
         b.createdAt.localeCompare(a.createdAt),
       ),
-      ...DND5E_STANDARD_ARMORS,
+      ...DND5E_STANDARD_ITEMS,
     ];
 
     const q = filter.query?.trim().toLowerCase();
@@ -79,14 +84,9 @@ export class ItemDatabaseStore {
 
     return all.filter((item) => {
       if (filter.category && filter.category !== "all") {
-        if (
-          filter.category === "armor" &&
-          item.category !== "armor" &&
-          item.category !== "shield"
-        ) {
-          return false;
-        }
-        if (filter.category !== "armor" && item.category !== filter.category) {
+        if (filter.category === "custom") {
+          if (item.isSystem) return false;
+        } else if (item.category !== filter.category) {
           return false;
         }
       }
@@ -111,7 +111,7 @@ export class ItemDatabaseStore {
   get(id: string): CatalogItem | undefined {
     const custom = this.customItems.get(id);
     if (custom) return custom;
-    return DND5E_STANDARD_ARMORS.find((item) => item.id === id);
+    return DND5E_STANDARD_ITEMS.find((item) => item.id === id);
   }
 
   create(createdBy: string, input: CreateCatalogItemInput): CatalogItem {
@@ -126,12 +126,19 @@ export class ItemDatabaseStore {
         baseTags.add("stealth_disadvantage");
       }
     }
+    if (input.accessorySlot) {
+      baseTags.add("accessory");
+      baseTags.add(input.accessorySlot);
+    }
 
     const item: CatalogItem = {
       id,
       name: input.name.trim(),
       category:
         input.armor?.armorType === "shield" ? "shield" : input.armor ? "armor" : input.category,
+      rarity: input.rarity,
+      accessorySlot: input.accessorySlot,
+      requiresAttunement: input.requiresAttunement,
       tags: Array.from(baseTags),
       description: input.description?.trim() || undefined,
       imageUrl: input.imageUrl?.trim() || undefined,
@@ -152,7 +159,7 @@ export class ItemDatabaseStore {
   delete(id: string, username: string): "deleted" | "not_found" | "forbidden" {
     const existing = this.customItems.get(id);
     if (!existing) {
-      if (DND5E_STANDARD_ARMORS.some((i) => i.id === id)) {
+      if (DND5E_STANDARD_ITEMS.some((i) => i.id === id)) {
         return "forbidden";
       }
       return "not_found";

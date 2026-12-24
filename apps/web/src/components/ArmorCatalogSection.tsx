@@ -1,12 +1,16 @@
 import {
+  type AccessorySlot,
   type ArmorSpec,
   type ArmorType,
   type CatalogItem,
+  type Effect,
+  type EquipmentCategory,
   type EquipmentItem,
+  type ItemRarity,
   catalogItemToEquipment,
 } from "@vellum/core";
 import { useState } from "react";
-import type { CreateCustomArmorPayload } from "../hooks/useItemCatalog.js";
+import type { CreateCustomItemPayload } from "../hooks/useItemCatalog.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
 
@@ -18,7 +22,7 @@ interface ArmorCatalogSectionProps {
   onToggleEquipment: (itemId: string) => void;
   onRemoveEquipment: (itemId: string) => void;
   onAddEquipment: (item: EquipmentItem, equipImmediately?: boolean) => void;
-  onCreateCatalogItem: (payload: CreateCustomArmorPayload) => Promise<CatalogItem>;
+  onCreateCatalogItem: (payload: CreateCustomItemPayload) => Promise<CatalogItem>;
   onDeleteCatalogItem: (itemId: string) => Promise<void>;
 }
 
@@ -27,6 +31,25 @@ const ARMOR_TYPE_LABEL: Record<ArmorType, string> = {
   medium: "Média",
   heavy: "Pesada",
   shield: "Escudo",
+};
+
+const SLOT_LABEL: Record<AccessorySlot, string> = {
+  ring: "Anel",
+  amulet: "Amuleto",
+  cloak: "Capa",
+  boots: "Botas",
+  gloves: "Manoplas",
+  belt: "Cinturão",
+  head: "Cabeça",
+  other: "Acessório",
+};
+
+const RARITY_BADGE: Record<ItemRarity, { label: string; cls: string }> = {
+  common: { label: "Comum", cls: "bg-stone-800 text-stone-300" },
+  uncommon: { label: "Incomum", cls: "bg-emerald-500/15 text-emerald-300" },
+  rare: { label: "Raro", cls: "bg-sky-500/15 text-sky-300" },
+  very_rare: { label: "Muito Raro", cls: "bg-purple-500/15 text-purple-300" },
+  legendary: { label: "Lendário", cls: "bg-amber-500/20 text-amber-300" },
 };
 
 function formatArmorAcSummary(armor: ArmorSpec): string {
@@ -86,18 +109,33 @@ export function ArmorCatalogSection({
 }: ArmorCatalogSectionProps) {
   const [rightMode, setRightMode] = useState<"database" | "create">("database");
   const [inventorySearch, setInventorySearch] = useState("");
+  const [inventoryCategory, setInventoryCategory] = useState<"all" | EquipmentCategory>("all");
   const [catalogSearch, setCatalogSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | ArmorType | "custom">("all");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | EquipmentCategory | "custom">("all");
+  const [armorSubFilter, setArmorSubFilter] = useState<"all" | "light" | "medium" | "heavy">("all");
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Custom armor form state
+  // Custom item form state
+  const [createCategory, setCreateCategory] = useState<"armor" | "shield" | "accessory" | "gear">(
+    "armor",
+  );
   const [name, setName] = useState("");
+  const [rarity, setRarity] = useState<ItemRarity>("common");
   const [armorType, setArmorType] = useState<ArmorType>("medium");
   const [baseAc, setBaseAc] = useState("14");
   const [dexCapMode, setDexCapMode] = useState<string>("2");
   const [magicBonus, setMagicBonus] = useState("0");
   const [minStrength, setMinStrength] = useState("");
   const [stealthDisadvantage, setStealthDisadvantage] = useState(false);
+
+  // Accessory-specific fields
+  const [accessorySlot, setAccessorySlot] = useState<AccessorySlot>("ring");
+  const [requiresAttunement, setRequiresAttunement] = useState(false);
+  const [accBonusTarget, setAccBonusTarget] = useState<string>("combat:ac");
+  const [accBonusPhase, setAccBonusPhase] = useState<"flat" | "override">("flat");
+  const [accBonusFormula, setAccBonusFormula] = useState("1");
+  const [accStealthAdvantage, setAccStealthAdvantage] = useState(false);
+
   const [tagsText, setTagsText] = useState("");
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("");
@@ -119,21 +157,39 @@ export function ArmorCatalogSection({
     (item) => item.equipped && (item.armor?.armorType === "shield" || item.category === "shield"),
   );
 
+  const findReplacedItem = (candidate: {
+    category: EquipmentCategory;
+    armor?: ArmorSpec;
+    accessorySlot?: AccessorySlot;
+    id?: string;
+  }): EquipmentItem | undefined => {
+    if (isBodyArmorType(candidate.armor?.armorType)) {
+      return equippedBodyArmor && equippedBodyArmor.id !== candidate.id
+        ? equippedBodyArmor
+        : undefined;
+    }
+    if (candidate.armor?.armorType === "shield" || candidate.category === "shield") {
+      return equippedShield && equippedShield.id !== candidate.id ? equippedShield : undefined;
+    }
+    const slot = candidate.accessorySlot;
+    if (slot && slot !== "other") {
+      if (slot === "ring") {
+        const rings = equipment.filter(
+          (i) => i.equipped && i.accessorySlot === "ring" && i.id !== candidate.id,
+        );
+        return rings.length >= 2 ? rings[rings.length - 1] : undefined;
+      }
+      return equipment.find((i) => i.equipped && i.accessorySlot === slot && i.id !== candidate.id);
+    }
+    return undefined;
+  };
+
   const handleToggleWithNotice = (item: EquipmentItem) => {
     const willEquip = !item.equipped;
     if (willEquip) {
-      if (
-        isBodyArmorType(item.armor?.armorType) &&
-        equippedBodyArmor &&
-        equippedBodyArmor.id !== item.id
-      ) {
-        showNotice(`${item.name} equipada — ${equippedBodyArmor.name} foi movida para a mochila.`);
-      } else if (
-        (item.armor?.armorType === "shield" || item.category === "shield") &&
-        equippedShield &&
-        equippedShield.id !== item.id
-      ) {
-        showNotice(`${item.name} equipado — ${equippedShield.name} foi movido para a mochila.`);
+      const replaced = findReplacedItem(item);
+      if (replaced) {
+        showNotice(`${item.name} equipado — ${replaced.name} foi movido para a mochila.`);
       }
     }
     onToggleEquipment(item.id);
@@ -141,28 +197,35 @@ export function ArmorCatalogSection({
 
   const handleEquipFromCatalog = (catalogItem: CatalogItem) => {
     const existing = equipment.find((e) => e.catalogItemId === catalogItem.id);
-    if (existing?.equipped) {
-      return; // Already equipped: no-op
-    }
+    if (existing?.equipped) return;
     if (existing && !existing.equipped) {
       handleToggleWithNotice(existing);
       return;
     }
 
-    // Warn/inform when replacing currently equipped armor/shield
-    if (isBodyArmorType(catalogItem.armor?.armorType) && equippedBodyArmor) {
-      showNotice(
-        `${catalogItem.name} equipada — ${equippedBodyArmor.name} foi movida para a mochila.`,
-      );
-    } else if (catalogItem.armor?.armorType === "shield" && equippedShield) {
-      showNotice(
-        `${catalogItem.name} equipado — ${equippedShield.name} foi movido para a mochila.`,
-      );
+    const replaced = findReplacedItem(catalogItem);
+    if (replaced) {
+      showNotice(`${catalogItem.name} equipado — ${replaced.name} foi movido para a mochila.`);
     } else {
-      showNotice(`${catalogItem.name} adicionada e equipada.`);
+      showNotice(`${catalogItem.name} adicionado e equipado.`);
     }
 
     onAddEquipment(catalogItemToEquipment(catalogItem, { equipped: false }), true);
+  };
+
+  const handleCreateCategoryChange = (next: "armor" | "shield" | "accessory" | "gear") => {
+    setCreateCategory(next);
+    if (next === "shield") {
+      setArmorType("shield");
+      setBaseAc("2");
+      setDexCapMode("unlimited");
+      setMinStrength("");
+      setStealthDisadvantage(false);
+    } else if (next === "armor") {
+      setArmorType("medium");
+      setBaseAc("14");
+      setDexCapMode("2");
+    }
   };
 
   const handleArmorTypeChange = (nextType: ArmorType) => {
@@ -181,11 +244,6 @@ export function ArmorCatalogSection({
       setDexCapMode("0");
       setMinStrength("13");
       setStealthDisadvantage(true);
-    } else {
-      setBaseAc("2");
-      setDexCapMode("unlimited");
-      setMinStrength("");
-      setStealthDisadvantage(false);
     }
   };
 
@@ -201,42 +259,83 @@ export function ArmorCatalogSection({
     }
   };
 
-  const handleCreateCustomArmor = async (e: React.FormEvent) => {
+  const handleCreateCustomItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     setSubmitting(true);
     setFormError(null);
 
     try {
-      const dexBonusCap =
-        dexCapMode === "unlimited" ? null : Math.max(0, Number.parseInt(dexCapMode, 10) || 0);
-      const parsedMinStr = minStrength.trim() ? Number.parseInt(minStrength, 10) : undefined;
-      const parsedMagic = Number.parseInt(magicBonus, 10) || 0;
       const tags = tagsText
         .split(",")
         .map((t) => t.trim().toLowerCase())
         .filter(Boolean);
 
+      let armor: ArmorSpec | undefined;
+      let effect: Effect | undefined;
+
+      if (createCategory === "armor" || createCategory === "shield") {
+        const effType: ArmorType = createCategory === "shield" ? "shield" : armorType;
+        const dexBonusCap =
+          dexCapMode === "unlimited" ? null : Math.max(0, Number.parseInt(dexCapMode, 10) || 0);
+        const parsedMinStr = minStrength.trim() ? Number.parseInt(minStrength, 10) : undefined;
+        const parsedMagic = Number.parseInt(magicBonus, 10) || 0;
+        armor = {
+          armorType: effType,
+          baseAc: Math.max(0, Number.parseInt(baseAc, 10) || 10),
+          dexBonusCap: effType === "shield" ? null : dexBonusCap,
+          minStrength:
+            effType !== "shield" && parsedMinStr && parsedMinStr > 0 ? parsedMinStr : undefined,
+          stealthDisadvantage: effType !== "shield" ? stealthDisadvantage : false,
+          magicBonus: parsedMagic !== 0 ? parsedMagic : undefined,
+        };
+      } else if (createCategory === "accessory") {
+        const modifiers =
+          accBonusTarget !== "none" && accBonusFormula.trim()
+            ? [
+                {
+                  target: accBonusTarget,
+                  phase: accBonusPhase,
+                  overrideOp: accBonusPhase === "override" ? ("min" as const) : undefined,
+                  formula: accBonusFormula.trim(),
+                },
+              ]
+            : [];
+        if (modifiers.length > 0 || accStealthAdvantage) {
+          effect = {
+            id: `eff-acc-${Date.now().toString(36)}`,
+            name: name.trim(),
+            source: "item:custom",
+            enabled: true,
+            duration: { type: "permanent" },
+            modifiers,
+            advantageTags: accStealthAdvantage ? ["skill:stealth"] : undefined,
+          };
+        }
+      }
+
       const created = await onCreateCatalogItem({
         name: name.trim(),
-        category: armorType === "shield" ? "shield" : "armor",
+        category: createCategory,
+        rarity,
+        accessorySlot: createCategory === "accessory" ? accessorySlot : undefined,
+        requiresAttunement: createCategory === "accessory" ? requiresAttunement : undefined,
         tags,
         description: description.trim() || undefined,
         imageUrl: imageUrl.trim() || undefined,
-        armor: {
-          armorType,
-          baseAc: Math.max(0, Number.parseInt(baseAc, 10) || 10),
-          dexBonusCap,
-          minStrength: parsedMinStr && parsedMinStr > 0 ? parsedMinStr : undefined,
-          stealthDisadvantage,
-          magicBonus: parsedMagic !== 0 ? parsedMagic : undefined,
-        },
+        armor,
+        effect,
       });
 
       if (addToSheetAfter) {
-        handleEquipFromCatalog(created);
+        if (createCategory === "gear") {
+          onAddEquipment(catalogItemToEquipment(created, { equipped: false }), false);
+          showNotice(`${created.name} salvo na DB Geral e adicionado à mochila.`);
+        } else {
+          handleEquipFromCatalog(created);
+        }
       } else {
-        showNotice(`${created.name} salva na Database Geral.`);
+        showNotice(`${created.name} salvo na Database Geral.`);
       }
 
       setName("");
@@ -245,13 +344,14 @@ export function ArmorCatalogSection({
       setImageUrl("");
       setRightMode("database");
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Erro ao salvar armadura.");
+      setFormError(err instanceof Error ? err.message : "Erro ao salvar item.");
     } finally {
       setSubmitting(false);
     }
   };
 
   const filteredInventory = equipment.filter((item) => {
+    if (inventoryCategory !== "all" && item.category !== inventoryCategory) return false;
     if (!inventorySearch.trim()) return true;
     const q = inventorySearch.trim().toLowerCase();
     const hay =
@@ -260,8 +360,19 @@ export function ArmorCatalogSection({
   });
 
   const filteredCatalog = catalogItems.filter((item) => {
-    if (typeFilter === "custom" && item.isSystem) return false;
-    if (typeFilter !== "all" && typeFilter !== "custom" && item.armor?.armorType !== typeFilter) {
+    if (categoryFilter === "custom" && item.isSystem) return false;
+    if (
+      categoryFilter !== "all" &&
+      categoryFilter !== "custom" &&
+      item.category !== categoryFilter
+    ) {
+      return false;
+    }
+    if (
+      categoryFilter === "armor" &&
+      armorSubFilter !== "all" &&
+      item.armor?.armorType !== armorSubFilter
+    ) {
       return false;
     }
     if (catalogSearch.trim()) {
@@ -275,21 +386,38 @@ export function ArmorCatalogSection({
   const equippedList = filteredInventory.filter((e) => e.equipped);
   const backpackList = filteredInventory.filter((e) => !e.equipped);
 
-  const renderItemThumb = (img?: string, type?: ArmorType) => {
-    if (img) {
+  const renderItemThumb = (item: {
+    imageUrl?: string;
+    category: EquipmentCategory;
+    armor?: ArmorSpec;
+    accessorySlot?: AccessorySlot;
+  }) => {
+    if (item.imageUrl) {
       return (
         <img
-          src={img}
+          src={item.imageUrl}
           alt=""
           className="h-12 w-12 shrink-0 rounded-xl border border-stone-700 object-cover"
         />
       );
     }
-    const badge =
-      type === "shield" ? "🛡️" : type === "heavy" ? "🪖" : type === "medium" ? "🦺" : "🧥";
+    let emoji = "🎒";
+    if (item.category === "shield" || item.armor?.armorType === "shield") emoji = "🛡️";
+    else if (item.armor?.armorType === "heavy") emoji = "🪖";
+    else if (item.armor?.armorType === "medium") emoji = "🦺";
+    else if (item.armor?.armorType === "light") emoji = "🧥";
+    else if (item.accessorySlot === "ring") emoji = "💍";
+    else if (item.accessorySlot === "amulet") emoji = "📿";
+    else if (item.accessorySlot === "cloak") emoji = "🧣";
+    else if (item.accessorySlot === "boots") emoji = "🥾";
+    else if (item.accessorySlot === "gloves") emoji = "🧤";
+    else if (item.accessorySlot === "head") emoji = "👑";
+    else if (item.accessorySlot === "belt") emoji = "🪢";
+    else if (item.category === "gear") emoji = "🧪";
+
     return (
       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-xl">
-        {badge}
+        {emoji}
       </div>
     );
   };
@@ -310,14 +438,14 @@ export function ArmorCatalogSection({
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* LEFT COLUMN (5 cols): Character's Inventory (Equipped + Backpack) */}
+        {/* LEFT COLUMN (5 cols): Character's Inventory */}
         <div className="flex flex-col gap-3 rounded-2xl border border-stone-800 bg-stone-900/60 p-4 lg:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <h2 className="text-xs font-bold uppercase tracking-wider text-stone-300">
                 Meus Equipamentos ({equipment.length})
               </h2>
-              <Tooltip content="Você pode equipar 1 armadura corporal + 1 escudo simultaneamente. Ao equipar outra armadura, a anterior volta para a mochila.">
+              <Tooltip content="Slots automáticos: 1 armadura corporal, 1 escudo, até 2 anéis e 1 acessório por slot (capa, botas, manoplas, amuleto, cinturão, cabeça).">
                 <span className="cursor-help text-stone-500 hover:text-stone-300">
                   <InfoIcon />
                 </span>
@@ -325,19 +453,45 @@ export function ArmorCatalogSection({
             </div>
           </div>
 
-          <input
-            type="text"
-            value={inventorySearch}
-            onChange={(e) => setInventorySearch(e.target.value)}
-            placeholder="Pesquisar nos seus equipamentos..."
-            className="w-full rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
-          />
+          <div className="flex flex-col gap-2">
+            <input
+              type="text"
+              value={inventorySearch}
+              onChange={(e) => setInventorySearch(e.target.value)}
+              placeholder="Pesquisar nos seus equipamentos..."
+              className="w-full rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
+            />
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: "all", label: "Todos" },
+                  { id: "armor", label: "Armaduras" },
+                  { id: "shield", label: "Escudos" },
+                  { id: "accessory", label: "Acessórios" },
+                  { id: "gear", label: "Aventura" },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setInventoryCategory(cat.id)}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                    inventoryCategory === cat.id
+                      ? "bg-stone-800 text-amber-300"
+                      : "bg-stone-950 text-stone-400 hover:text-stone-200"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {equipment.length === 0 ? (
             <div className="rounded-xl border border-dashed border-stone-800 p-6 text-center text-xs text-stone-500">
-              Nenhum equipamento na ficha ainda. Escolha uma armadura na{" "}
-              <strong className="text-stone-300">Database Geral</strong> ao lado ou crie uma
-              personalizada.
+              Nenhum equipamento na ficha ainda. Explore a{" "}
+              <strong className="text-stone-300">Database Geral</strong> ao lado para adicionar
+              armaduras, escudos, acessórios mágicos e itens de aventura.
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -356,6 +510,7 @@ export function ArmorCatalogSection({
                           item.armor?.minStrength &&
                           strScore < item.armor.minStrength,
                       );
+                      const rarityInfo = item.rarity ? RARITY_BADGE[item.rarity] : null;
                       return (
                         <div
                           key={item.id}
@@ -365,7 +520,7 @@ export function ArmorCatalogSection({
                               : "border-stone-800 bg-stone-950/70 opacity-85"
                           }`}
                         >
-                          {renderItemThumb(item.imageUrl, item.armor?.armorType)}
+                          {renderItemThumb(item)}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
@@ -383,44 +538,64 @@ export function ArmorCatalogSection({
                                       {ARMOR_TYPE_LABEL[item.armor.armorType]}
                                     </span>
                                   )}
-                                  {item.armor?.stealthDisadvantage && (
-                                    <Tooltip content="Aplica Desvantagem automática em todos os testes de Furtividade enquanto equipada.">
-                                      <span className="cursor-help rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
-                                        Desv. Furtividade
+                                  {item.accessorySlot && (
+                                    <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300">
+                                      {SLOT_LABEL[item.accessorySlot]}
+                                    </span>
+                                  )}
+                                  {rarityInfo && item.rarity !== "common" && (
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${rarityInfo.cls}`}
+                                    >
+                                      {rarityInfo.label}
+                                    </span>
+                                  )}
+                                  {item.requiresAttunement && (
+                                    <Tooltip content="Requer Sintonização (Attunement): no D&D 5e um personagem pode manter até 3 itens sintonizados.">
+                                      <span className="cursor-help rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
+                                        Sint.
                                       </span>
                                     </Tooltip>
                                   )}
+                                  {item.armor?.stealthDisadvantage && (
+                                    <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+                                      Desv. Furtiv.
+                                    </span>
+                                  )}
+                                  {item.effect?.advantageTags?.includes("skill:stealth") && (
+                                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                      Vant. Furtiv.
+                                    </span>
+                                  )}
                                   {item.armor?.minStrength && (
-                                    <Tooltip
-                                      content={`Exige Força ${item.armor.minStrength}. Se sua Força for menor, seu deslocamento cai em -3m.`}
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                        strTooLow
+                                          ? "bg-rose-500/25 text-rose-200"
+                                          : "bg-stone-800 text-stone-400"
+                                      }`}
                                     >
-                                      <span
-                                        className={`cursor-help rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                          strTooLow
-                                            ? "bg-rose-500/25 text-rose-200"
-                                            : "bg-stone-800 text-stone-400"
-                                        }`}
-                                      >
-                                        FOR {item.armor.minStrength}
-                                        {strTooLow ? " (-3m)" : ""}
-                                      </span>
-                                    </Tooltip>
+                                      FOR {item.armor.minStrength}
+                                      {strTooLow ? " (-3m)" : ""}
+                                    </span>
                                   )}
                                 </div>
                               </div>
 
                               <div className="flex shrink-0 items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleWithNotice(item)}
-                                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                                    item.equipped
-                                      ? "bg-emerald-500 text-stone-950 hover:bg-emerald-400"
-                                      : "bg-stone-800 text-stone-300 hover:bg-stone-700"
-                                  }`}
-                                >
-                                  {item.equipped ? "Equipado" : "Equipar"}
-                                </button>
+                                {item.category !== "gear" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleWithNotice(item)}
+                                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                      item.equipped
+                                        ? "bg-emerald-500 text-stone-950 hover:bg-emerald-400"
+                                        : "bg-stone-800 text-stone-300 hover:bg-stone-700"
+                                    }`}
+                                  >
+                                    {item.equipped ? "Equipado" : "Equipar"}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => onRemoveEquipment(item.id)}
@@ -432,17 +607,8 @@ export function ArmorCatalogSection({
                               </div>
                             </div>
 
-                            {item.tags && item.tags.length > 0 && (
-                              <div className="mt-1.5 flex flex-wrap gap-1">
-                                {item.tags.map((tag) => (
-                                  <span
-                                    key={`${item.id}-${tag}`}
-                                    className="rounded bg-stone-900 px-1.5 py-0.5 font-mono text-[9px] text-stone-500"
-                                  >
-                                    #{tag}
-                                  </span>
-                                ))}
-                              </div>
+                            {item.description && (
+                              <p className="mt-1 text-[11px] text-stone-400">{item.description}</p>
                             )}
                           </div>
                         </div>
@@ -460,9 +626,9 @@ export function ArmorCatalogSection({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <h2 className="text-xs font-bold uppercase tracking-wider text-stone-300">
-                Database Geral de Armaduras ({catalogItems.length})
+                Database Geral de Itens ({catalogItems.length})
               </h2>
-              <Tooltip content="Catálogo compartilhado entre todos os jogadores e campanhas. Armaduras criadas aqui ficam salvas para sempre na mesa.">
+              <Tooltip content="Catálogo compartilhado entre todos os jogadores e campanhas. Qualquer item criado fica salvo para ser reutilizado em mesas futuras.">
                 <span className="cursor-help text-stone-500 hover:text-stone-300">
                   <InfoIcon />
                 </span>
@@ -490,61 +656,85 @@ export function ArmorCatalogSection({
                     : "text-stone-400 hover:text-amber-200"
                 }`}
               >
-                + Nova Armadura
+                + Criar Item
               </button>
             </div>
           </div>
 
           {rightMode === "database" ? (
             <>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <input
-                  type="text"
-                  value={catalogSearch}
-                  onChange={(e) => setCatalogSearch(e.target.value)}
-                  placeholder="Pesquisar por nome, descrição ou tag (ex.: placas, mithral)..."
-                  className="flex-1 rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
-                />
-                <div className="flex flex-wrap gap-1">
+              <input
+                type="text"
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder="Pesquisar item, propriedade ou tag (ex.: escudo, anel, furtividade, fogo)..."
+                className="w-full rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
+              />
+
+              {/* Category filter pills */}
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { id: "all", label: "Todos" },
+                    { id: "armor", label: "Armaduras" },
+                    { id: "shield", label: "Escudos" },
+                    { id: "accessory", label: "Acessórios & Mágicos" },
+                    { id: "gear", label: "Aventura" },
+                    { id: "custom", label: "Custom" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter(f.id);
+                      setArmorSubFilter("all");
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      categoryFilter === f.id
+                        ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                        : "bg-stone-950 text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Sub-filters when viewing Armors */}
+              {categoryFilter === "armor" && (
+                <div className="flex flex-wrap items-center gap-1">
                   {(
                     [
-                      { id: "all", label: "Todas" },
-                      { id: "light", label: "Leve" },
-                      { id: "medium", label: "Média" },
-                      { id: "heavy", label: "Pesada" },
-                      { id: "shield", label: "Escudo" },
-                      { id: "custom", label: "Custom" },
+                      { id: "all", label: "Todas Armaduras" },
+                      { id: "light", label: "Leves" },
+                      { id: "medium", label: "Médias (DES máx +2)" },
+                      { id: "heavy", label: "Pesadas (sem DES)" },
                     ] as const
-                  ).map((f) => (
+                  ).map((sub) => (
                     <button
-                      key={f.id}
+                      key={sub.id}
                       type="button"
-                      onClick={() => setTypeFilter(f.id)}
-                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                        typeFilter === f.id
-                          ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
-                          : "bg-stone-950 text-stone-400 hover:text-stone-200"
+                      onClick={() => setArmorSubFilter(sub.id)}
+                      className={`rounded-md px-2 py-1 text-[10px] font-semibold transition ${
+                        armorSubFilter === sub.id
+                          ? "bg-stone-800 text-stone-100"
+                          : "bg-stone-950/60 text-stone-500 hover:text-stone-300"
                       }`}
                     >
-                      {f.label}
+                      {sub.label}
                     </button>
                   ))}
                 </div>
-              </div>
+              )}
 
               <div className="grid max-h-[34rem] grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
                 {filteredCatalog.map((item) => {
                   const existingInSheet = equipment.find((e) => e.catalogItemId === item.id);
                   const isAlreadyEquipped = Boolean(existingInSheet?.equipped);
                   const isInBackpack = Boolean(existingInSheet && !existingInSheet.equipped);
-                  const willReplaceArmor =
-                    !isAlreadyEquipped &&
-                    isBodyArmorType(item.armor?.armorType) &&
-                    Boolean(equippedBodyArmor);
-                  const willReplaceShield =
-                    !isAlreadyEquipped &&
-                    item.armor?.armorType === "shield" &&
-                    Boolean(equippedShield);
+                  const willReplace = !isAlreadyEquipped ? findReplacedItem(item) : undefined;
+                  const rarityInfo = item.rarity ? RARITY_BADGE[item.rarity] : null;
 
                   return (
                     <div
@@ -556,7 +746,7 @@ export function ArmorCatalogSection({
                       }`}
                     >
                       <div className="flex items-start gap-2.5">
-                        {renderItemThumb(item.imageUrl, item.armor?.armorType)}
+                        {renderItemThumb(item)}
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-1">
                             <div className="min-w-0">
@@ -587,6 +777,23 @@ export function ArmorCatalogSection({
                                 {formatArmorAcSummary(item.armor)}
                               </span>
                             )}
+                            {item.accessorySlot && (
+                              <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300">
+                                {SLOT_LABEL[item.accessorySlot]}
+                              </span>
+                            )}
+                            {rarityInfo && item.rarity !== "common" && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${rarityInfo.cls}`}
+                              >
+                                {rarityInfo.label}
+                              </span>
+                            )}
+                            {item.requiresAttunement && (
+                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
+                                Sint.
+                              </span>
+                            )}
                             {item.armor?.stealthDisadvantage && (
                               <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">
                                 Desv. Furtiv.
@@ -610,7 +817,7 @@ export function ArmorCatalogSection({
                       <div className="flex items-center justify-between gap-2 border-t border-stone-800/70 pt-2">
                         {isAlreadyEquipped ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400">
-                            ✓ Já equipada na ficha
+                            ✓ Já equipado na ficha
                           </span>
                         ) : (
                           <>
@@ -622,7 +829,7 @@ export function ArmorCatalogSection({
                                     catalogItemToEquipment(item, { equipped: false }),
                                     false,
                                   );
-                                  showNotice(`${item.name} adicionada à mochila.`);
+                                  showNotice(`${item.name} adicionado à mochila.`);
                                 }}
                                 className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-stone-200 hover:bg-stone-800"
                               >
@@ -632,28 +839,28 @@ export function ArmorCatalogSection({
                               <span className="text-[11px] text-stone-400">Já na mochila</span>
                             )}
 
-                            <Tooltip
-                              align="right"
-                              content={
-                                willReplaceArmor && equippedBodyArmor
-                                  ? `Substitui ${equippedBodyArmor.name}, que volta para a mochila.`
-                                  : willReplaceShield && equippedShield
-                                    ? `Substitui ${equippedShield.name}, que volta para a mochila.`
-                                    : "Equipa imediatamente e recalcula CA e Furtividade."
-                              }
-                            >
-                              <button
-                                type="button"
-                                onClick={() => handleEquipFromCatalog(item)}
-                                className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-stone-950 hover:bg-amber-400"
+                            {item.category !== "gear" && (
+                              <Tooltip
+                                align="right"
+                                content={
+                                  willReplace
+                                    ? `Substitui ${willReplace.name}, que volta para a mochila.`
+                                    : "Equipa imediatamente e recalcula atributos, CA e perícias."
+                                }
                               >
-                                {isInBackpack
-                                  ? "Equipar da Mochila"
-                                  : willReplaceArmor || willReplaceShield
-                                    ? "Trocar por esta"
-                                    : "Equipar Agora"}
-                              </button>
-                            </Tooltip>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEquipFromCatalog(item)}
+                                  className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-stone-950 hover:bg-amber-400"
+                                >
+                                  {isInBackpack
+                                    ? "Equipar da Mochila"
+                                    : willReplace
+                                      ? "Trocar por este"
+                                      : "Equipar Agora"}
+                                </button>
+                              </Tooltip>
+                            )}
                           </>
                         )}
                       </div>
@@ -663,150 +870,269 @@ export function ArmorCatalogSection({
               </div>
             </>
           ) : (
-            <form onSubmit={handleCreateCustomArmor} className="flex flex-col gap-3">
+            <form onSubmit={handleCreateCustomItem} className="flex flex-col gap-3">
               <p className="text-xs text-stone-400">
                 Salva na <strong className="text-stone-200">Database Geral</strong> para ficar
                 disponível em todas as mesas e campanhas futuras.
               </p>
 
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Nome da armadura (ex.: Couraça de Mithral +1)"
-                required
-                className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
-              />
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
-                    htmlFor="armor-type"
+              {/* Category selector */}
+              <div className="grid grid-cols-4 gap-1 rounded-xl bg-stone-950 p-1">
+                {(
+                  [
+                    { id: "armor", label: "Armadura" },
+                    { id: "shield", label: "Escudo" },
+                    { id: "accessory", label: "Acessório" },
+                    { id: "gear", label: "Aventura" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleCreateCategoryChange(opt.id)}
+                    className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                      createCategory === opt.id
+                        ? "bg-amber-500/20 text-amber-300"
+                        : "text-stone-400 hover:text-stone-200"
+                    }`}
                   >
-                    Categoria
-                  </label>
-                  <select
-                    id="armor-type"
-                    value={armorType}
-                    onChange={(e) => handleArmorTypeChange(e.target.value as ArmorType)}
-                    className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
-                  >
-                    <option value="light">Armadura Leve</option>
-                    <option value="medium">Armadura Média</option>
-                    <option value="heavy">Armadura Pesada</option>
-                    <option value="shield">Escudo</option>
-                  </select>
-                </div>
-                <div>
-                  <label
-                    className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
-                    htmlFor="armor-ac"
-                  >
-                    {armorType === "shield" ? "Bônus de CA" : "CA Base"}
-                  </label>
-                  <input
-                    id="armor-ac"
-                    type="number"
-                    min={0}
-                    max={40}
-                    value={baseAc}
-                    onChange={(e) => setBaseAc(e.target.value)}
-                    className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
-                  />
-                </div>
+                    {opt.label}
+                  </button>
+                ))}
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <div className="mb-1 flex items-center gap-1">
-                    <label
-                      className="text-[10px] font-semibold uppercase text-stone-400"
-                      htmlFor="armor-dex"
-                    >
-                      Limite DES
-                    </label>
-                    <Tooltip content="Máximo do modificador de Destreza somado à CA (ex.: Armaduras Médias limitam em +2; Pesadas em 0).">
-                      <span className="cursor-help text-stone-500">
-                        <InfoIcon className="h-3 w-3" />
-                      </span>
-                    </Tooltip>
-                  </div>
-                  <select
-                    id="armor-dex"
-                    value={dexCapMode}
-                    disabled={armorType === "shield"}
-                    onChange={(e) => setDexCapMode(e.target.value)}
-                    className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2 py-2 text-xs text-stone-200 disabled:opacity-40"
-                  >
-                    <option value="unlimited">Sem limite</option>
-                    <option value="0">0 (Pesada)</option>
-                    <option value="1">Máx +1</option>
-                    <option value="2">Máx +2</option>
-                    <option value="3">Máx +3</option>
-                    <option value="4">Máx +4</option>
-                  </select>
-                </div>
-                <div>
-                  <label
-                    className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
-                    htmlFor="armor-magic"
-                  >
-                    Bônus Mágico
-                  </label>
-                  <input
-                    id="armor-magic"
-                    type="number"
-                    min={-3}
-                    max={5}
-                    value={magicBonus}
-                    onChange={(e) => setMagicBonus(e.target.value)}
-                    className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex items-center gap-1">
-                    <label
-                      className="text-[10px] font-semibold uppercase text-stone-400"
-                      htmlFor="armor-str"
-                    >
-                      FOR Mínima
-                    </label>
-                    <Tooltip content="Se a Força do personagem for menor que este valor, perde 3m de deslocamento.">
-                      <span className="cursor-help text-stone-500">
-                        <InfoIcon className="h-3 w-3" />
-                      </span>
-                    </Tooltip>
-                  </div>
-                  <input
-                    id="armor-str"
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={minStrength}
-                    disabled={armorType === "shield"}
-                    onChange={(e) => setMinStrength(e.target.value)}
-                    placeholder="ex.: 15"
-                    className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100 disabled:opacity-40"
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Nome do item..."
+                  required
+                  className="col-span-2 rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
+                />
+                <select
+                  value={rarity}
+                  onChange={(e) => setRarity(e.target.value as ItemRarity)}
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
+                >
+                  <option value="common">Comum</option>
+                  <option value="uncommon">Incomum</option>
+                  <option value="rare">Raro</option>
+                  <option value="very_rare">Muito Raro</option>
+                  <option value="legendary">Lendário</option>
+                </select>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-stone-300">
-                <input
-                  type="checkbox"
-                  checked={stealthDisadvantage}
-                  onChange={(e) => setStealthDisadvantage(e.target.checked)}
-                  className="accent-amber-500"
-                />
-                Desvantagem em Furtividade
-              </label>
+              {/* Armor / Shield specific fields */}
+              {(createCategory === "armor" || createCategory === "shield") && (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {createCategory === "armor" && (
+                      <div>
+                        <label
+                          className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                          htmlFor="armor-type"
+                        >
+                          Tipo de Armadura
+                        </label>
+                        <select
+                          id="armor-type"
+                          value={armorType}
+                          onChange={(e) => handleArmorTypeChange(e.target.value as ArmorType)}
+                          className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
+                        >
+                          <option value="light">Armadura Leve</option>
+                          <option value="medium">Armadura Média</option>
+                          <option value="heavy">Armadura Pesada</option>
+                        </select>
+                      </div>
+                    )}
+                    <div>
+                      <label
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                        htmlFor="armor-ac"
+                      >
+                        {createCategory === "shield" ? "Bônus de CA" : "CA Base"}
+                      </label>
+                      <input
+                        id="armor-ac"
+                        type="number"
+                        min={0}
+                        max={40}
+                        value={baseAc}
+                        onChange={(e) => setBaseAc(e.target.value)}
+                        className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                        htmlFor="armor-magic"
+                      >
+                        Bônus Mágico
+                      </label>
+                      <input
+                        id="armor-magic"
+                        type="number"
+                        min={-3}
+                        max={5}
+                        value={magicBonus}
+                        onChange={(e) => setMagicBonus(e.target.value)}
+                        className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
+                      />
+                    </div>
+                    {createCategory === "armor" && (
+                      <div>
+                        <label
+                          className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                          htmlFor="armor-dex"
+                        >
+                          Limite DES
+                        </label>
+                        <select
+                          id="armor-dex"
+                          value={dexCapMode}
+                          onChange={(e) => setDexCapMode(e.target.value)}
+                          className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2 py-2 text-xs text-stone-200"
+                        >
+                          <option value="unlimited">Sem limite</option>
+                          <option value="0">0 (Pesada)</option>
+                          <option value="1">Máx +1</option>
+                          <option value="2">Máx +2</option>
+                          <option value="3">Máx +3</option>
+                          <option value="4">Máx +4</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {createCategory === "armor" && (
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div className="flex items-center gap-2">
+                        <label
+                          className="text-[11px] font-semibold text-stone-400"
+                          htmlFor="armor-str"
+                        >
+                          FOR Mínima:
+                        </label>
+                        <input
+                          id="armor-str"
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={minStrength}
+                          onChange={(e) => setMinStrength(e.target.value)}
+                          placeholder="ex.: 15"
+                          className="w-20 rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 text-xs text-stone-300">
+                        <input
+                          type="checkbox"
+                          checked={stealthDisadvantage}
+                          onChange={(e) => setStealthDisadvantage(e.target.checked)}
+                          className="accent-amber-500"
+                        />
+                        Desvantagem em Furtividade
+                      </label>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Accessory / Magic Item specific fields */}
+              {createCategory === "accessory" && (
+                <div className="flex flex-col gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                        htmlFor="acc-slot"
+                      >
+                        Slot do Acessório
+                      </label>
+                      <select
+                        id="acc-slot"
+                        value={accessorySlot}
+                        onChange={(e) => setAccessorySlot(e.target.value as AccessorySlot)}
+                        className="w-full rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 text-xs text-stone-200"
+                      >
+                        <option value="ring">Anel (máx 2)</option>
+                        <option value="amulet">Amuleto</option>
+                        <option value="cloak">Capa</option>
+                        <option value="boots">Botas</option>
+                        <option value="gloves">Manoplas / Braçadeiras</option>
+                        <option value="belt">Cinturão</option>
+                        <option value="head">Cabeça / Tiara</option>
+                        <option value="other">Outro</option>
+                      </select>
+                    </div>
+                    <div className="flex items-end pb-2">
+                      <label className="flex items-center gap-2 text-xs text-stone-300">
+                        <input
+                          type="checkbox"
+                          checked={requiresAttunement}
+                          onChange={(e) => setRequiresAttunement(e.target.checked)}
+                          className="accent-amber-500"
+                        />
+                        Requer Sintonização
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={accBonusTarget}
+                      onChange={(e) => setAccBonusTarget(e.target.value)}
+                      className="rounded-xl border border-stone-800 bg-stone-900 px-2 py-2 text-xs text-stone-200"
+                    >
+                      <option value="none">Sem modificador</option>
+                      <option value="combat:ac">CA</option>
+                      <option value="save">Salvaguardas</option>
+                      <option value="combat:speed">Deslocamento</option>
+                      <option value="attr:str">Força</option>
+                      <option value="attr:dex">Destreza</option>
+                      <option value="attr:con">Constituição</option>
+                      <option value="attr:int">Inteligência</option>
+                      <option value="attr:wis">Sabedoria</option>
+                      <option value="attr:cha">Carisma</option>
+                    </select>
+                    <select
+                      value={accBonusPhase}
+                      onChange={(e) => setAccBonusPhase(e.target.value as "flat" | "override")}
+                      disabled={accBonusTarget === "none"}
+                      className="rounded-xl border border-stone-800 bg-stone-900 px-2 py-2 text-xs text-stone-200 disabled:opacity-40"
+                    >
+                      <option value="flat">Somar (+)</option>
+                      <option value="override">Mínimo (=)</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={accBonusFormula}
+                      disabled={accBonusTarget === "none"}
+                      onChange={(e) => setAccBonusFormula(e.target.value)}
+                      placeholder="ex.: 1 ou 19"
+                      className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 font-mono text-xs text-stone-100 disabled:opacity-40"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-stone-300">
+                    <input
+                      type="checkbox"
+                      checked={accStealthAdvantage}
+                      onChange={(e) => setAccStealthAdvantage(e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    Concede Vantagem em Furtividade
+                  </label>
+                </div>
+              )}
 
               <input
                 type="text"
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
-                placeholder="Tags extras separadas por vírgula (ex.: metal, mithral, elfica)"
+                placeholder="Tags extras separadas por vírgula (ex.: magic, elfica, fogo)"
                 className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
               />
 
@@ -814,17 +1140,29 @@ export function ArmorCatalogSection({
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Descrição / história da armadura (opcional)"
+                placeholder="Descrição / propriedades do item (opcional)"
                 className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
               />
 
               {/* Optional Image */}
               <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
                 <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                  Imagem da Armadura (Opcional)
+                  Imagem do Item (Opcional)
                 </div>
                 <div className="flex items-center gap-3">
-                  {renderItemThumb(imageUrl || undefined, armorType)}
+                  {renderItemThumb({
+                    imageUrl: imageUrl || undefined,
+                    category: createCategory,
+                    armor:
+                      createCategory === "armor" || createCategory === "shield"
+                        ? {
+                            armorType: createCategory === "shield" ? "shield" : armorType,
+                            baseAc: 10,
+                            dexBonusCap: null,
+                          }
+                        : undefined,
+                    accessorySlot: createCategory === "accessory" ? accessorySlot : undefined,
+                  })}
                   <div className="flex flex-1 flex-col gap-1.5">
                     <input
                       type="url"
@@ -864,7 +1202,7 @@ export function ArmorCatalogSection({
                   onChange={(e) => setAddToSheetAfter(e.target.checked)}
                   className="accent-amber-500"
                 />
-                Já adicionar e equipar na minha ficha
+                Já adicionar {createCategory === "gear" ? "à mochila" : "e equipar na minha ficha"}
               </label>
 
               {formError && <p className="text-xs text-rose-400">{formError}</p>}
@@ -874,7 +1212,7 @@ export function ArmorCatalogSection({
                 disabled={submitting}
                 className="rounded-xl bg-amber-500 py-2.5 text-xs font-bold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
               >
-                {submitting ? "Salvando..." : "Salvar Armadura na Database Geral"}
+                {submitting ? "Salvando..." : "Salvar Item na Database Geral"}
               </button>
             </form>
           )}

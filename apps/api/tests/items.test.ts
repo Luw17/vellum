@@ -6,11 +6,24 @@ describe("Global Items Database (/api/items)", () => {
   it("lists standard D&D 5e armors and shares custom armors created by any user across all accounts", async () => {
     const app = buildServer({ persistPath: null, logger: false });
 
-    // 1. Standard D&D 5e armors are immediately available
-    const initialRes = await app.inject({ method: "GET", url: "/api/items?category=armor" });
-    expect(initialRes.statusCode).toBe(200);
-    const initialItems = (initialRes.json() as { items: CatalogItem[] }).items;
-    expect(initialItems.length).toBe(13); // 12 armors + 1 shield
+    // 1. Standard D&D 5e armors, shields, accessories, and gear are immediately available
+    const armorsRes = await app.inject({ method: "GET", url: "/api/items?category=armor" });
+    expect(armorsRes.statusCode).toBe(200);
+    expect((armorsRes.json() as { items: CatalogItem[] }).items.length).toBe(12);
+
+    const shieldsRes = await app.inject({ method: "GET", url: "/api/items?category=shield" });
+    expect((shieldsRes.json() as { items: CatalogItem[] }).items.length).toBe(5);
+
+    const accessoriesRes = await app.inject({
+      method: "GET",
+      url: "/api/items?category=accessory",
+    });
+    expect((accessoriesRes.json() as { items: CatalogItem[] }).items.length).toBeGreaterThanOrEqual(
+      10,
+    );
+
+    const gearRes = await app.inject({ method: "GET", url: "/api/items?category=gear" });
+    expect((gearRes.json() as { items: CatalogItem[] }).items.length).toBeGreaterThanOrEqual(5);
 
     // Filter by medium armor
     const medRes = await app.inject({ method: "GET", url: "/api/items?armorType=medium" });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type BaseCharacter,
   DND5E_BASE_RULESET,
+  DND5E_STANDARD_ACCESSORIES,
   DND5E_STANDARD_ARMORS,
   catalogItemToEquipment,
   collectCharacterEffects,
@@ -108,5 +109,49 @@ describe("armor rules, DEX caps, STR requirement, stealth disadvantage, and slot
     expect(list.find((i) => i.id === "i-leather")?.equipped).toBe(false);
     expect(list.find((i) => i.id === "i-plate")?.equipped).toBe(true);
     expect(list.find((i) => i.id === "i-shield")?.equipped).toBe(true);
+  });
+
+  it("enforces accessory slots (1 cloak, up to 2 rings) and cancels armor stealth disadvantage with Cloak of Elvenkind", () => {
+    const plate = DND5E_STANDARD_ARMORS.find((a) => a.id === "dnd5e-armor-plate");
+    const cloakElven = DND5E_STANDARD_ACCESSORIES.find((a) => a.id === "dnd5e-acc-cloak-elvenkind");
+    const cloakProt = DND5E_STANDARD_ACCESSORIES.find((a) => a.id === "dnd5e-acc-cloak-protection");
+    const ringProt = DND5E_STANDARD_ACCESSORIES.find((a) => a.id === "dnd5e-acc-ring-protection");
+    const ringFire = DND5E_STANDARD_ACCESSORIES.find(
+      (a) => a.id === "dnd5e-acc-ring-fire-resistance",
+    );
+    if (!plate || !cloakElven || !cloakProt || !ringProt || !ringFire) {
+      throw new Error("Missing standard items");
+    }
+
+    // 1. Cloak of Elvenkind cancels Plate's stealth disadvantage -> normal roll
+    const hero = createTestHero({ str: 16, dex: 14 });
+    hero.equipment = [
+      catalogItemToEquipment(plate, { equipped: true }),
+      catalogItemToEquipment(cloakElven, { equipped: true }),
+    ];
+    const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, hero);
+    expect(eff.advantageTags).toContain("skill:stealth");
+    expect(eff.disadvantageTags).toContain("skill:stealth");
+    const stealthRoll = rollSkillCheck(eff, collectCharacterEffects(hero), "stealth", {
+      rng: createSequenceRng([15]),
+    });
+    expect(stealthRoll.advantageUsed).toBe("normal");
+    expect(stealthRoll.total).toBe(19);
+
+    // 2. Equipping a 2nd cloak replaces the 1st cloak, while up to 2 rings can be equipped simultaneously
+    let items = [
+      catalogItemToEquipment(cloakElven, { equipped: true, instanceId: "c1" }),
+      catalogItemToEquipment(cloakProt, { equipped: false, instanceId: "c2" }),
+      catalogItemToEquipment(ringProt, { equipped: true, instanceId: "r1" }),
+      catalogItemToEquipment(ringFire, { equipped: false, instanceId: "r2" }),
+    ];
+
+    items = toggleEquipItem(items, "c2");
+    expect(items.find((i) => i.id === "c1")?.equipped).toBe(false);
+    expect(items.find((i) => i.id === "c2")?.equipped).toBe(true);
+
+    items = toggleEquipItem(items, "r2");
+    expect(items.find((i) => i.id === "r1")?.equipped).toBe(true);
+    expect(items.find((i) => i.id === "r2")?.equipped).toBe(true);
   });
 });

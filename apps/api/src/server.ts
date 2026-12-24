@@ -60,6 +60,11 @@ const armorSpecSchema = z.object({
 const createCatalogItemSchema = z.object({
   name: z.string().trim().min(1).max(80),
   category: z.enum(["weapon", "armor", "shield", "accessory", "gear"]).default("armor"),
+  rarity: z.enum(["common", "uncommon", "rare", "very_rare", "legendary"]).optional(),
+  accessorySlot: z
+    .enum(["ring", "amulet", "cloak", "boots", "gloves", "belt", "head", "other"])
+    .optional(),
+  requiresAttunement: z.boolean().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   description: z.string().max(400).optional(),
   imageUrl: z.string().max(400_000).optional(),

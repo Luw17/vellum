@@ -67,6 +67,18 @@ export type EquipmentCategory = "weapon" | "armor" | "shield" | "accessory" | "g
 
 export type ArmorType = "light" | "medium" | "heavy" | "shield";
 
+export type AccessorySlot =
+  | "ring"
+  | "amulet"
+  | "cloak"
+  | "boots"
+  | "gloves"
+  | "belt"
+  | "head"
+  | "other";
+
+export type ItemRarity = "common" | "uncommon" | "rare" | "very_rare" | "legendary";
+
 export interface ArmorSpec {
   armorType: ArmorType;
   baseAc: number;
@@ -83,6 +95,9 @@ export interface EquipmentItem {
   name: string;
   category: EquipmentCategory;
   equipped: boolean;
+  rarity?: ItemRarity;
+  accessorySlot?: AccessorySlot;
+  requiresAttunement?: boolean;
   tags?: string[];
   description?: string;
   imageUrl?: string;
@@ -96,6 +111,9 @@ export interface CatalogItem {
   id: string;
   name: string;
   category: EquipmentCategory;
+  rarity?: ItemRarity;
+  accessorySlot?: AccessorySlot;
+  requiresAttunement?: boolean;
   tags: string[];
   description?: string;
   imageUrl?: string;
