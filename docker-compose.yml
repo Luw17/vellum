@@ -1,0 +1,21 @@
+services:
+  vellum:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/luw17/vellum:latest
+    container_name: vellum
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOST: "0.0.0.0"
+      VELLUM_DATA_DIR: /app/data
+      WEB_DIST_DIR: /app/apps/web/dist
+    volumes:
+      - vellum_data:/app/data
+
+volumes:
+  vellum_data:
