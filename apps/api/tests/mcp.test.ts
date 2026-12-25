@@ -35,14 +35,33 @@ describe("Vellum MCP Server (/mcp) & Personal API Keys", () => {
       });
     };
 
-    // 2. initialize & tools/list
+    // 2. initialize, resources & tools/list
     const initRes = await mcpCall("initialize");
     expect(initRes.statusCode).toBe(200);
     expect(initRes.json().result.serverInfo.name).toBe("vellum-mcp");
+    expect(initRes.json().result.instructions).toContain("get_mcp_guide");
+    expect(initRes.json().result.capabilities.resources).toBeDefined();
+
+    const resourcesRes = await mcpCall("resources/list");
+    expect(resourcesRes.statusCode).toBe(200);
+    expect(resourcesRes.json().result.resources[0].uri).toBe("vellum://docs/mcp-guide");
+
+    const readGuideRes = await mcpCall("resources/read", { uri: "vellum://docs/mcp-guide" });
+    expect(readGuideRes.statusCode).toBe(200);
+    expect(readGuideRes.json().result.contents[0].text).toContain("Vellum MCP");
+
+    const guideToolRes = await mcpCall("tools/call", { name: "get_mcp_guide", arguments: {} });
+    expect(guideToolRes.statusCode).toBe(200);
+    expect(guideToolRes.json().result.content[0].text).toContain("catalogSource");
+
+    const publicGuideRes = await app.inject({ method: "GET", url: "/mcp/guide" });
+    expect(publicGuideRes.statusCode).toBe(200);
+    expect(publicGuideRes.body).toContain("Vellum MCP");
 
     const toolsRes = await mcpCall("tools/list");
     expect(toolsRes.statusCode).toBe(200);
     const toolNames = (toolsRes.json().result.tools as Array<{ name: string }>).map((t) => t.name);
+    expect(toolNames).toContain("get_mcp_guide");
     expect(toolNames).toContain("create_character");
     expect(toolNames).toContain("add_effect");
     expect(toolNames).toContain("add_action");

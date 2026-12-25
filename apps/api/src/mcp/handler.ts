@@ -29,6 +29,7 @@ import type { FeatDatabaseStore } from "../feats/store.js";
 import type { ItemDatabaseStore } from "../items/store.js";
 import type { RaceDatabaseStore } from "../races/store.js";
 import type { SpellDatabaseStore } from "../spells/store.js";
+import { MCP_FULL_GUIDE_MD, MCP_GUIDE_RESOURCE_URI, MCP_INITIALIZE_INSTRUCTIONS } from "./guide.js";
 
 export interface McpStores {
   itemsDb?: ItemDatabaseStore;
@@ -54,6 +55,12 @@ interface JsonRpcResponse {
 }
 
 const MCP_TOOLS = [
+  {
+    name: "get_mcp_guide",
+    description:
+      "Retorna o guia completo e atualizado do servidor MCP do Vellum (todas as tools, schemas, fórmulas, tags de magia vs receitas, coleções de classe e cuidados para evitar erros). Chame antes de criar conteúdo complexo.",
+    inputSchema: { type: "object", properties: {} },
+  },
   {
     name: "whoami",
     description: "Retorna os dados da conta autenticada no Vellum.",
@@ -532,7 +539,51 @@ export function handleMcpRequest(
         },
         capabilities: {
           tools: {},
+          resources: {},
         },
+        instructions: MCP_INITIALIZE_INSTRUCTIONS,
+      },
+    };
+  }
+
+  if (body.method === "resources/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        resources: [
+          {
+            uri: MCP_GUIDE_RESOURCE_URI,
+            name: "Vellum MCP Guide",
+            description:
+              "Guia completo de uso, schemas, fórmulas, tags e boas práticas do servidor MCP do Vellum.",
+            mimeType: "text/markdown",
+          },
+        ],
+      },
+    };
+  }
+
+  if (body.method === "resources/read") {
+    const uri = String(body.params?.uri ?? "");
+    if (uri !== MCP_GUIDE_RESOURCE_URI) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `Resource "${uri}" not found` },
+      };
+    }
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        contents: [
+          {
+            uri: MCP_GUIDE_RESOURCE_URI,
+            mimeType: "text/markdown",
+            text: MCP_FULL_GUIDE_MD,
+          },
+        ],
       },
     };
   }
@@ -561,6 +612,16 @@ export function handleMcpRequest(
 
   try {
     switch (toolName) {
+      case "get_mcp_guide":
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: MCP_FULL_GUIDE_MD }],
+            isError: false,
+          },
+        };
+
       case "whoami":
         return { jsonrpc: "2.0", id, result: toolResult({ user }) };
 

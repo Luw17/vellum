@@ -10,6 +10,7 @@ import { CampaignStore } from "./campaigns/store.js";
 import { ClassDatabaseStore } from "./classes/store.js";
 import { FeatDatabaseStore } from "./feats/store.js";
 import { ItemDatabaseStore } from "./items/store.js";
+import { MCP_FULL_GUIDE_MD } from "./mcp/guide.js";
 import { handleMcpRequest } from "./mcp/handler.js";
 import { RaceDatabaseStore } from "./races/store.js";
 import { RoomHub } from "./rooms/hub.js";
@@ -488,6 +489,11 @@ export function buildServer(options: BuildServerOptions = {}) {
       return reply.status(403).send({ error: "Sem permissão para remover este item." });
     }
     return reply.status(204).send();
+  });
+
+  // --- Public MCP Guide (Markdown) ---
+  app.get("/mcp/guide", async (_request, reply) => {
+    return reply.type("text/markdown; charset=utf-8").send(MCP_FULL_GUIDE_MD);
   });
 
   // --- MCP Streamable HTTP Endpoint (/mcp) ---
