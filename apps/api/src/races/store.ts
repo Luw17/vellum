@@ -117,6 +117,36 @@ export class RaceDatabaseStore {
     return race;
   }
 
+  update(
+    id: string,
+    username: string,
+    patch: Partial<CreateCatalogRaceInput>,
+  ): { race: CatalogRace } | { error: "not_found" | "forbidden" } {
+    const existing = this.customRaces.get(id);
+    if (!existing) {
+      if (DND5E_STANDARD_RACES.some((r) => r.id === id)) return { error: "forbidden" };
+      return { error: "not_found" };
+    }
+    if (existing.createdBy && existing.createdBy !== username) {
+      return { error: "forbidden" };
+    }
+    const updated: CatalogRace = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      name: typeof patch.name === "string" && patch.name.trim() ? patch.name.trim() : existing.name,
+      tags: Array.isArray(patch.tags)
+        ? Array.from(new Set(patch.tags.map((t) => t.trim().toLowerCase()).filter(Boolean)))
+        : existing.tags,
+      isSystem: false,
+      createdBy: existing.createdBy,
+      createdAt: existing.createdAt,
+    };
+    this.customRaces.set(id, updated);
+    this.flush();
+    return { race: updated };
+  }
+
   delete(id: string, username: string): "deleted" | "not_found" | "forbidden" {
     const existing = this.customRaces.get(id);
     if (!existing) {

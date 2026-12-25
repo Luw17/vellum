@@ -133,6 +133,36 @@ export class ClassDatabaseStore {
     return created;
   }
 
+  update(
+    id: string,
+    username: string,
+    patch: Partial<CreateCatalogClassInput>,
+  ): { classDef: ClassDefinition } | { error: "not_found" | "forbidden" } {
+    const existing = this.customClasses.get(id);
+    if (!existing) {
+      if (DND5E_STANDARD_CLASSES[id]) return { error: "forbidden" };
+      return { error: "not_found" };
+    }
+    if (existing.createdBy && existing.createdBy !== username) {
+      return { error: "forbidden" };
+    }
+    const updated: ClassDefinition = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      name: typeof patch.name === "string" && patch.name.trim() ? patch.name.trim() : existing.name,
+      tags: Array.isArray(patch.tags)
+        ? Array.from(new Set(patch.tags.map((t) => t.trim().toLowerCase()).filter(Boolean)))
+        : existing.tags,
+      isSystem: false,
+      createdBy: existing.createdBy,
+      createdAt: existing.createdAt,
+    };
+    this.customClasses.set(id, updated);
+    this.flush();
+    return { classDef: updated };
+  }
+
   delete(id: string, username: string): "deleted" | "not_found" | "forbidden" {
     const existing = this.customClasses.get(id);
     if (!existing) {

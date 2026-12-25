@@ -179,6 +179,36 @@ export class ItemDatabaseStore {
     return item;
   }
 
+  update(
+    id: string,
+    username: string,
+    patch: Partial<CreateCatalogItemInput>,
+  ): { item: CatalogItem } | { error: "not_found" | "forbidden" } {
+    const existing = this.customItems.get(id);
+    if (!existing) {
+      if (DND5E_STANDARD_ITEMS.some((i) => i.id === id)) return { error: "forbidden" };
+      return { error: "not_found" };
+    }
+    if (existing.createdBy && existing.createdBy !== username) {
+      return { error: "forbidden" };
+    }
+    const updated: CatalogItem = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      name: typeof patch.name === "string" && patch.name.trim() ? patch.name.trim() : existing.name,
+      tags: Array.isArray(patch.tags)
+        ? Array.from(new Set(patch.tags.map((t) => t.trim().toLowerCase()).filter(Boolean)))
+        : existing.tags,
+      isSystem: false,
+      createdBy: existing.createdBy,
+      createdAt: existing.createdAt,
+    };
+    this.customItems.set(id, updated);
+    this.flush();
+    return { item: updated };
+  }
+
   delete(id: string, username: string): "deleted" | "not_found" | "forbidden" {
     const existing = this.customItems.get(id);
     if (!existing) {

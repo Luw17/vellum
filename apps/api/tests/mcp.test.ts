@@ -133,7 +133,30 @@ describe("Vellum MCP Server (/mcp) & Personal API Keys", () => {
       arguments: { name: "Alquimista Teste", hitDie: 8, savingThrowProficiencies: ["dex", "int"] },
     });
     expect(clsRes.statusCode).toBe(200);
+    const createdClsId = JSON.parse(clsRes.json().result.content[0].text).classDef.id as string;
     expect(JSON.parse(clsRes.json().result.content[0].text).classDef.name).toBe("Alquimista Teste");
+
+    const updClsRes = await mcpCall("tools/call", {
+      name: "update_catalog_class",
+      arguments: {
+        classId: createdClsId,
+        patch: {
+          name: "Alquimista Atualizado",
+          classDice: [{ id: "bomba", name: "Dado de Bomba", defaultDie: "1d6" }],
+        },
+      },
+    });
+    expect(updClsRes.statusCode).toBe(200);
+    expect(JSON.parse(updClsRes.json().result.content[0].text).classDef.name).toBe(
+      "Alquimista Atualizado",
+    );
+
+    const delClsRes = await mcpCall("tools/call", {
+      name: "delete_catalog_class",
+      arguments: { classId: createdClsId },
+    });
+    expect(delClsRes.statusCode).toBe(200);
+    expect(JSON.parse(delClsRes.json().result.content[0].text).status).toBe("deleted");
 
     const itemRes = await mcpCall("tools/call", {
       name: "create_catalog_item",

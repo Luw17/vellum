@@ -24,7 +24,7 @@ export const MCP_INITIALIZE_INSTRUCTIONS = [
 
 export const MCP_FULL_GUIDE_MD = `# Vellum MCP — Guia Oficial para Agentes de IA
 
-Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, consultar e gerenciar**, com o catálogo completo das **34 tools**, schemas exatos, fórmulas do motor \`@vellum/core\`, exemplos de JSON e cuidados para evitar erros.
+Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, consultar, editar e remover**, com o catálogo completo das **44 tools**, schemas exatos, fórmulas do motor \`@vellum/core\`, exemplos de JSON e cuidados para evitar erros.
 
 ---
 
@@ -38,7 +38,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 
 ---
 
-## 2. Catálogo Completo das 34 Tools
+## 2. Catálogo Completo das 44 Tools
 
 ### A. Documentação, Conta e Rolagem
 | Tool | O que faz | Parâmetros principais |
@@ -61,6 +61,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | \`create_catalog_item\` | Cria qualquer item (\`weapon\`, \`armor\`, \`shield\`, \`accessory\`, \`gear\`) com raridade, sintonização, \`armor\`, \`weapon\`, \`effect\` e **\`grantedSpellIds\`** | \`name\`, \`category\` (obrig.) + opcionais |
 | \`create_catalog_armor\` | Atalho para criar armadura ou escudo | \`name\`, \`armorType\`, \`baseAc\` (obrig.) + opcionais |
 | \`equip_catalog_item\` | Adiciona item do catálogo à ficha, com opção de já equipar, sintonizar e **sincronizar \`grantedSpellIds\`** automaticamente no Grimório | \`characterId\`, \`catalogItemId\` (obrig.), \`equip?\`, \`attune?\` |
+| \`update_catalog_item\` / \`delete_catalog_item\` | Edita (\`patch\`) ou remove um item customizado da Database Geral | \`itemId\` (obrig.), \`patch\` (no update) |
 
 ### D. Database Geral — Magias & Receitas (por Tags)
 | Tool | O que faz | Parâmetros principais |
@@ -68,12 +69,14 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | \`list_catalog_spells\` | Lista magias e receitas (D&D 5e com tag \`magia\` + customizadas por tag como \`petisco\`) | \`level?\` (\`0\`=truque, \`1..9\`), \`tag?\`, \`query?\` |
 | \`create_catalog_spell\` | Cria magia ou receita na Database Geral. Se \`tags\` for omitido, recebe \`"magia"\` automaticamente; se passar só \`tags: ["petisco"]\` (sem \`"magia"\`), **não** aparece no Grimório normal — só nas Coleções de Classe que puxam aquela tag | \`name\`, \`level\`, \`school\` (obrig.) + \`castingTime?\`, \`range?\`, \`duration?\`, \`concentration?\`, \`ritual?\`, \`components?\`, \`actionKind?\`, \`damageFormula?\`, \`damageType?\`, \`healFormula?\`, \`saveAttribute?\`, \`higherLevelFormula?\`, \`cantripScaling?\`, \`effect?\`, \`classes?\`, \`tags?\`, \`description?\` |
 | \`add_spell_to_character\` | Adiciona magia da Database Geral ao Grimório da ficha | \`characterId\`, \`catalogSpellId\` (obrig.), \`prepared?\` |
+| \`update_catalog_spell\` / \`delete_catalog_spell\` | Edita (\`patch\`, ex.: \`tags\`, \`classes\`) ou remove uma magia/receita customizada | \`spellId\` (obrig.), \`patch\` (no update) |
 
 ### E. Database Geral — Classes Homebrew (Dados Progressivos e Coleções)
 | Tool | O que faz | Parâmetros principais |
 | --- | --- | --- |
 | \`list_catalog_classes\` | Lista classes (12 D&D 5e + homebrew) | \`query?\` |
 | \`create_catalog_class\` | Cria classe completa com subclasses, conjuração, recursos, **\`classDice\`** (\`@die.<id>\`), **\`collections\`** (com \`catalogSource\`, \`knownLabel\`, \`activeLabel\`, \`knownLimitFormula\`, \`limitFormula\`) e \`features\` | \`name\`, \`hitDie\` (obrig.) + opcionais |
+| \`update_catalog_class\` / \`delete_catalog_class\` | Edita (\`patch\`, ex.: adicionar \`collections\` e \`classDice\`) ou remove uma classe homebrew | \`classId\` (obrig.), \`patch\` (no update) |
 
 ### F. Database Geral — Raças / Espécies
 | Tool | O que faz | Parâmetros principais |
@@ -81,6 +84,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | \`list_catalog_races\` | Lista raças da Database Geral | \`query?\` |
 | \`create_catalog_race\` | Cria raça homebrew (tamanho, deslocamento em metros, bônus de atributo, idiomas, sentidos, traços com \`effect\`) | \`name\` (obrig.) + opcionais |
 | \`set_character_race\` | Aplica raça do catálogo em uma ficha | \`characterId\`, \`catalogRaceId\` (obrig.) |
+| \`update_catalog_race\` / \`delete_catalog_race\` | Edita (\`patch\`) ou remove uma raça customizada | \`raceId\` (obrig.), \`patch\` (no update) |
 
 ### G. Database Geral — Talentos (Feats)
 | Tool | O que faz | Parâmetros principais |
@@ -88,6 +92,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | \`list_catalog_feats\` | Lista talentos da Database Geral | \`query?\` |
 | \`create_catalog_feat\` | Cria talento com \`effect\`, \`grantedSpellIds\`, \`grantedSaveProficiencies\` e \`grantedResource\` | \`name\` (obrig.) + opcionais |
 | \`add_feat_to_character\` | Aplica talento na ficha (suporta \`selectedAbility\`, \`selectedSpellIds\` e concede magias/recursos automaticamente) | \`characterId\`, \`catalogFeatId\` (obrig.) + escolhas |
+| \`update_catalog_feat\` / \`delete_catalog_feat\` | Edita (\`patch\`) ou remove um talento customizado | \`featId\` (obrig.), \`patch\` (no update) |
 
 ### H. Fichas de Personagem e Módulos da Ficha
 | Tool | O que faz | Parâmetros principais |

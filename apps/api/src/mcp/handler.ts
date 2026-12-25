@@ -496,6 +496,99 @@ const MCP_TOOLS = [
       required: ["characterId", "note"],
     },
   },
+  {
+    name: "update_catalog_item",
+    description:
+      "Atualiza um item customizado existente na Database Geral (ex.: adicionar grantedSpellIds, effect, weapon, tags).",
+    inputSchema: {
+      type: "object",
+      properties: { itemId: { type: "string" }, patch: { type: "object" } },
+      required: ["itemId", "patch"],
+    },
+  },
+  {
+    name: "delete_catalog_item",
+    description: "Remove um item customizado da Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { itemId: { type: "string" } },
+      required: ["itemId"],
+    },
+  },
+  {
+    name: "update_catalog_spell",
+    description:
+      "Atualiza uma magia ou receita customizada na Database Geral (ex.: adicionar tag 'magia', preencher classes, higherLevelFormula).",
+    inputSchema: {
+      type: "object",
+      properties: { spellId: { type: "string" }, patch: { type: "object" } },
+      required: ["spellId", "patch"],
+    },
+  },
+  {
+    name: "delete_catalog_spell",
+    description: "Remove uma magia ou receita customizada da Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { spellId: { type: "string" } },
+      required: ["spellId"],
+    },
+  },
+  {
+    name: "update_catalog_feat",
+    description: "Atualiza um talento customizado na Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { featId: { type: "string" }, patch: { type: "object" } },
+      required: ["featId", "patch"],
+    },
+  },
+  {
+    name: "delete_catalog_feat",
+    description: "Remove um talento customizado da Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { featId: { type: "string" } },
+      required: ["featId"],
+    },
+  },
+  {
+    name: "update_catalog_race",
+    description: "Atualiza uma raça customizada na Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { raceId: { type: "string" }, patch: { type: "object" } },
+      required: ["raceId", "patch"],
+    },
+  },
+  {
+    name: "delete_catalog_race",
+    description: "Remove uma raça customizada da Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { raceId: { type: "string" } },
+      required: ["raceId"],
+    },
+  },
+  {
+    name: "update_catalog_class",
+    description:
+      "Atualiza uma classe homebrew existente na Database Geral (ex.: adicionar collections, catalogSource, classDice, subclasses, features).",
+    inputSchema: {
+      type: "object",
+      properties: { classId: { type: "string" }, patch: { type: "object" } },
+      required: ["classId", "patch"],
+    },
+  },
+  {
+    name: "delete_catalog_class",
+    description: "Remove uma classe homebrew da Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { classId: { type: "string" } },
+      required: ["classId"],
+    },
+  },
 ];
 
 function toolResult(data: unknown, isError = false) {
@@ -1427,6 +1520,181 @@ export function handleMcpRequest(
           notes: [note, ...(existing.notes ?? [])],
         });
         return { jsonrpc: "2.0", id, result: toolResult({ note }) };
+      }
+
+      case "update_catalog_item": {
+        if (!itemsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de itens indisponível." }, true),
+          };
+        }
+        const res = itemsDb.update(
+          String(args.itemId ?? ""),
+          user.username,
+          (args.patch as never) ?? {},
+        );
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ item: res.item }) };
+      }
+
+      case "delete_catalog_item": {
+        if (!itemsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de itens indisponível." }, true),
+          };
+        }
+        const status = itemsDb.delete(String(args.itemId ?? ""), user.username);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ status }, status !== "deleted"),
+        };
+      }
+
+      case "update_catalog_spell": {
+        if (!spellsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de magias indisponível." }, true),
+          };
+        }
+        const res = spellsDb.update(
+          String(args.spellId ?? ""),
+          user.username,
+          (args.patch as never) ?? {},
+        );
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ spell: res.spell }) };
+      }
+
+      case "delete_catalog_spell": {
+        if (!spellsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de magias indisponível." }, true),
+          };
+        }
+        const status = spellsDb.delete(String(args.spellId ?? ""), user.username);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ status }, status !== "deleted"),
+        };
+      }
+
+      case "update_catalog_feat": {
+        if (!featsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de talentos indisponível." }, true),
+          };
+        }
+        const res = featsDb.update(
+          String(args.featId ?? ""),
+          user.username,
+          (args.patch as never) ?? {},
+        );
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ feat: res.feat }) };
+      }
+
+      case "delete_catalog_feat": {
+        if (!featsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de talentos indisponível." }, true),
+          };
+        }
+        const status = featsDb.delete(String(args.featId ?? ""), user.username);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ status }, status !== "deleted"),
+        };
+      }
+
+      case "update_catalog_race": {
+        if (!racesDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de raças indisponível." }, true),
+          };
+        }
+        const res = racesDb.update(
+          String(args.raceId ?? ""),
+          user.username,
+          (args.patch as never) ?? {},
+        );
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ race: res.race }) };
+      }
+
+      case "delete_catalog_race": {
+        if (!racesDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de raças indisponível." }, true),
+          };
+        }
+        const status = racesDb.delete(String(args.raceId ?? ""), user.username);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ status }, status !== "deleted"),
+        };
+      }
+
+      case "update_catalog_class": {
+        if (!classesDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de classes indisponível." }, true),
+          };
+        }
+        const res = classesDb.update(
+          String(args.classId ?? ""),
+          user.username,
+          (args.patch as never) ?? {},
+        );
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ classDef: res.classDef }) };
+      }
+
+      case "delete_catalog_class": {
+        if (!classesDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de classes indisponível." }, true),
+          };
+        }
+        const status = classesDb.delete(String(args.classId ?? ""), user.username);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ status }, status !== "deleted"),
+        };
       }
 
       default:
