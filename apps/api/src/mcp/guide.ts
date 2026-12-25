@@ -218,6 +218,31 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 }
 \`\`\`
 
+### 4.4 Preencher Coleções na Ficha (\`update_character\` → \`patch.classCollections\`)
+> **IMPORTANTE:** A chave em \`classCollections\` é **diretamente o \`collection.id\`** (ex.: \`"livro-receitas"\`, \`"petiscos"\`, \`"infusoes"\`) — **NÃO** use prefixo \`classId:\`.
+\`\`\`json
+{
+  "characterId": "char-...",
+  "patch": {
+    "classCollections": {
+      "livro-receitas": {
+        "knownIds": ["dnd5e-spell-cure-wounds", "spell-my2e4dar-ed1ce5"],
+        "activeIds": ["dnd5e-spell-cure-wounds"],
+        "targetEquipmentByEntryId": {},
+        "customEntries": []
+      },
+      "infusoes": {
+        "knownIds": ["inf-arma-aprimorada"],
+        "activeIds": ["inf-arma-aprimorada"],
+        "targetEquipmentByEntryId": {
+          "inf-arma-aprimorada": "eq-id-da-arma-na-ficha"
+        }
+      }
+    }
+  }
+}
+\`\`\`
+
 ---
 
 ## 5. Ordem Recomendada & Cuidados Obrigatórios

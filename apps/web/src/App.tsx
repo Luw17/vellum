@@ -110,7 +110,7 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<MainTab>("sheet");
   const [sheetSubTab, setSheetSubTab] = useState<
-    "core" | "classes" | "collections" | "race" | "feats" | "proficiencies"
+    "core" | "classes" | "race" | "feats" | "proficiencies"
   >("core");
   const [equipSubTab, setEquipSubTab] = useState<"gear" | "bag" | "companions" | "notes">("gear");
   const [campaignSettingsOpen, setCampaignSettingsOpen] = useState(false);
@@ -1493,6 +1493,16 @@ export function App() {
       badge: (character.spells ?? []).length,
       icon: <SparklesIcon className="h-4 w-4" />,
     },
+    ...(availableCollections.length > 0
+      ? [
+          {
+            id: "collections" as const,
+            label: "Coleções",
+            badge: availableCollections.length,
+            icon: <SheetIcon className="h-4 w-4" />,
+          },
+        ]
+      : []),
     {
       id: "buffs",
       label: "Buffs",
@@ -1721,7 +1731,7 @@ export function App() {
           <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-5 lg:pb-10">
             {activeTab === "sheet" && (
               <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setSheetSubTab("core")}
@@ -1790,34 +1800,20 @@ export function App() {
                   >
                     <span>Proficiências & Ferramentas</span>
                   </button>
-                  {availableCollections.length > 0 && (
+                  {availableCollections.length === 0 && (
                     <button
                       type="button"
-                      onClick={() => setSheetSubTab("collections")}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                        sheetSubTab === "collections"
-                          ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
-                          : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
-                      }`}
+                      onClick={() => setClassDiceModalOpen(true)}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900/70 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:border-amber-500/40"
                     >
-                      <span>Coleções de Classe</span>
-                      <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                        {availableCollections.length}
-                      </span>
+                      <span>🎲 Dados de Classe</span>
+                      {(effective.classDice ?? []).length > 0 && (
+                        <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px]">
+                          {(effective.classDice ?? []).length}
+                        </span>
+                      )}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setClassDiceModalOpen(true)}
-                    className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900/70 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:border-amber-500/40"
-                  >
-                    <span>🎲 Dados de Classe</span>
-                    {(effective.classDice ?? []).length > 0 && (
-                      <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px]">
-                        {(effective.classDice ?? []).length}
-                      </span>
-                    )}
-                  </button>
                 </div>
 
                 {sheetSubTab === "core" ? (
@@ -1848,16 +1844,6 @@ export function App() {
                     onSelectSubclass={handleSelectSubclass}
                     onCreateCatalogClass={classCatalog.createClass}
                     onDeleteCatalogClass={classCatalog.deleteClass}
-                  />
-                ) : sheetSubTab === "collections" ? (
-                  <ClassCollectionsPanel
-                    base={character}
-                    effective={effective}
-                    classCatalog={effectiveCatalog}
-                    catalogSpells={spellCatalog.spells}
-                    onUpdateCollectionState={handleUpdateClassCollection}
-                    onRollEntry={handleRollCollectionEntry}
-                    onOpenClassDiceModal={() => setClassDiceModalOpen(true)}
                   />
                 ) : sheetSubTab === "race" ? (
                   <RacesPanel
@@ -2006,6 +1992,18 @@ export function App() {
                 onCastSpell={handleCastSpell}
                 onCreateCatalogSpell={spellCatalog.createSpell}
                 onDeleteCatalogSpell={spellCatalog.deleteSpell}
+              />
+            )}
+
+            {activeTab === "collections" && (
+              <ClassCollectionsPanel
+                base={character}
+                effective={effective}
+                classCatalog={effectiveCatalog}
+                catalogSpells={spellCatalog.spells}
+                onUpdateCollectionState={handleUpdateClassCollection}
+                onRollEntry={handleRollCollectionEntry}
+                onOpenClassDiceModal={() => setClassDiceModalOpen(true)}
               />
             )}
 
