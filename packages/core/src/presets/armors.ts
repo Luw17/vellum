@@ -151,6 +151,7 @@ export function catalogItemToEquipment(
     effect: catalogItem.effect
       ? (JSON.parse(JSON.stringify(catalogItem.effect)) as Effect)
       : undefined,
+    grantedSpellIds: catalogItem.grantedSpellIds ? [...catalogItem.grantedSpellIds] : undefined,
   };
 }
 

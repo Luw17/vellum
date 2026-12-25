@@ -44,6 +44,7 @@ import {
   rollToolCheck,
   syncCharacterWithClasses,
   syncHpLevelGains,
+  syncItemGrantedSpells,
   toggleAttuneItem,
   toggleEquipItem,
 } from "@vellum/core";
@@ -725,10 +726,15 @@ export function App() {
   };
 
   const handleToggleEquipment = (itemId: string) => {
-    updateCharacterAndSync((prev) => ({
-      ...prev,
-      equipment: toggleEquipItem(prev.equipment ?? [], itemId),
-    }));
+    updateCharacterAndSync((prev) =>
+      syncItemGrantedSpells(
+        {
+          ...prev,
+          equipment: toggleEquipItem(prev.equipment ?? [], itemId),
+        },
+        spellCatalog.spells,
+      ),
+    );
   };
 
   const handleToggleAttunement = (itemId: string): string | null => {
@@ -736,10 +742,16 @@ export function App() {
     if (res.error === "attunement_limit_reached") {
       return `Limite de sintonização atingido (${effective.attunement.used}/${effective.attunement.max}). Desintonize outro item ou ajuste o limite.`;
     }
-    updateCharacterAndSync((prev) => ({
-      ...prev,
-      equipment: toggleAttuneItem(prev.equipment ?? [], itemId, effective.attunement.max).equipment,
-    }));
+    updateCharacterAndSync((prev) =>
+      syncItemGrantedSpells(
+        {
+          ...prev,
+          equipment: toggleAttuneItem(prev.equipment ?? [], itemId, effective.attunement.max)
+            .equipment,
+        },
+        spellCatalog.spells,
+      ),
+    );
     return null;
   };
 
@@ -751,10 +763,15 @@ export function App() {
   };
 
   const handleRemoveEquipment = (itemId: string) => {
-    updateCharacterAndSync((prev) => ({
-      ...prev,
-      equipment: (prev.equipment ?? []).filter((item) => item.id !== itemId),
-    }));
+    updateCharacterAndSync((prev) =>
+      syncItemGrantedSpells(
+        {
+          ...prev,
+          equipment: (prev.equipment ?? []).filter((item) => item.id !== itemId),
+        },
+        spellCatalog.spells,
+      ),
+    );
   };
 
   const handleAddEquipment = (item: EquipmentItem, equipImmediately = false) => {
@@ -763,7 +780,7 @@ export function App() {
       if (equipImmediately) {
         next = toggleEquipItem(next, item.id);
       }
-      return { ...prev, equipment: next };
+      return syncItemGrantedSpells({ ...prev, equipment: next }, spellCatalog.spells);
     });
   };
 
@@ -1936,6 +1953,7 @@ export function App() {
                   <ArmorCatalogSection
                     equipment={character.equipment ?? []}
                     catalogItems={itemCatalog.items}
+                    catalogSpells={spellCatalog.spells}
                     strScore={effective.attributes.str?.score ?? 10}
                     attunement={effective.attunement}
                     proficiencies={character.proficiencies}

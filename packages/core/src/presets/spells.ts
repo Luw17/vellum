@@ -4,6 +4,7 @@ import { runModifierPipeline } from "../pipeline.js";
 import { rollD20, rollDamage } from "../roll.js";
 import type {
   AdvantageMode,
+  BaseCharacter,
   CatalogSpell,
   CharacterSpell,
   Effect,
@@ -99,6 +100,62 @@ export function catalogSpellToCharacterSpell(
     tags: [...catalogSpell.tags],
     description: catalogSpell.description,
     prepared: options.prepared ?? true,
+  };
+}
+
+/**
+ * Synchronizes item-granted spells (`sourceItemId`) on a character based on which
+ * equipment items are currently equipped (and attuned, if `requiresAttunement` is true).
+ * Preserves all non-item spells untouched and removes spells from unequipped/unattuned items.
+ */
+export function syncItemGrantedSpells(
+  base: BaseCharacter,
+  catalogSpells: CatalogSpell[],
+): BaseCharacter {
+  const existingSpells = base.spells ?? [];
+  const nonItemSpells = existingSpells.filter((s) => !s.sourceItemId);
+  const existingItemSpells = new Map<string, CharacterSpell>();
+  for (const s of existingSpells) {
+    if (s.sourceItemId && s.catalogSpellId) {
+      existingItemSpells.set(`${s.sourceItemId}:${s.catalogSpellId}`, s);
+    }
+  }
+
+  const catalogById = new Map<string, CatalogSpell>(catalogSpells.map((s) => [s.id, s]));
+  const nextItemSpells: CharacterSpell[] = [];
+
+  for (const item of base.equipment ?? []) {
+    if (!item.equipped) continue;
+    if (item.requiresAttunement && !item.attuned) continue;
+    if (!item.grantedSpellIds || item.grantedSpellIds.length === 0) continue;
+
+    for (const spellId of item.grantedSpellIds) {
+      const key = `${item.id}:${spellId}`;
+      const reused = existingItemSpells.get(key);
+      if (reused) {
+        nextItemSpells.push({ ...reused, sourceItemName: item.name });
+        continue;
+      }
+      const catalogSpell = catalogById.get(spellId);
+      if (!catalogSpell) continue;
+      const created = catalogSpellToCharacterSpell(catalogSpell, {
+        prepared: true,
+        instanceId: `sp-item-${item.id}-${spellId}`,
+      });
+      created.alwaysPrepared = true;
+      created.sourceItemId = item.id;
+      created.sourceItemName = item.name;
+      nextItemSpells.push(created);
+    }
+  }
+
+  const nextSpellcasting =
+    base.spellcasting ?? (nextItemSpells.length > 0 ? { ability: "int", slots: [] } : undefined);
+
+  return {
+    ...base,
+    spells: [...nonItemSpells, ...nextItemSpells],
+    spellcasting: nextSpellcasting,
   };
 }
 

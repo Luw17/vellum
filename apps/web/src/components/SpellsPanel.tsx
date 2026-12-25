@@ -841,7 +841,13 @@ export function SpellsPanel({
                         >
                           Detalhes
                         </button>
-                        {spell.level > 0 &&
+                        {spell.sourceItemName && (
+                          <span className="rounded-lg bg-purple-500/20 px-2 py-1 text-[10px] font-bold text-purple-200">
+                            ✦ {spell.sourceItemName}
+                          </span>
+                        )}
+                        {!spell.sourceItemName &&
+                          spell.level > 0 &&
                           effSc.preparationMode === "prepared" &&
                           (spell.alwaysPrepared ? (
                             <span className="rounded-lg bg-purple-500/20 px-2 py-1 text-[10px] font-bold text-purple-200">
@@ -861,14 +867,16 @@ export function SpellsPanel({
                               {spell.prepared ? "★ Preparada" : "☆ Conhecida"}
                             </button>
                           ))}
-                        <button
-                          type="button"
-                          onClick={() => onRemoveSpell(spell.id)}
-                          title="Remover do grimório"
-                          className="rounded-lg bg-stone-900 px-1.5 py-1 text-xs text-stone-500 hover:text-rose-400"
-                        >
-                          ×
-                        </button>
+                        {!spell.sourceItemId && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveSpell(spell.id)}
+                            title="Remover do grimório"
+                            className="rounded-lg bg-stone-900 px-1.5 py-1 text-xs text-stone-500 hover:text-rose-400"
+                          >
+                            ×
+                          </button>
+                        )}
                       </div>
                     </div>
 

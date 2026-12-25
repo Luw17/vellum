@@ -26,6 +26,7 @@ export interface CreateCatalogItemInput {
   armor?: ArmorSpec;
   weapon?: WeaponSpec;
   effect?: Effect;
+  grantedSpellIds?: string[];
 }
 
 export interface ListItemsFilter {
@@ -167,6 +168,7 @@ export class ItemDatabaseStore {
       armor: input.armor,
       weapon: input.weapon,
       effect: input.effect,
+      grantedSpellIds: input.grantedSpellIds?.length ? input.grantedSpellIds : undefined,
       isSystem: false,
       createdBy,
       createdAt: new Date().toISOString(),

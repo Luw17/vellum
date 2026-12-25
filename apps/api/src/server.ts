@@ -167,6 +167,7 @@ const createCatalogItemSchema = z.object({
   armor: armorSpecSchema.optional(),
   weapon: weaponSpecSchema.optional(),
   effect: z.record(z.unknown()).optional(),
+  grantedSpellIds: z.array(z.string().min(1)).max(20).optional(),
 });
 
 const createCatalogSpellSchema = z.object({

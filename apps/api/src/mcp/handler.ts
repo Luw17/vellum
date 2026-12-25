@@ -19,6 +19,7 @@ import {
   catalogSpellToCharacterSpell,
   computeEffectiveCharacter,
   evaluateFormula,
+  syncItemGrantedSpells,
   toggleEquipItem,
 } from "@vellum/core";
 import type { AccountStore, PublicUser } from "../auth/store.js";
@@ -253,6 +254,7 @@ const MCP_TOOLS = [
         armor: { type: "object" },
         weapon: { type: "object" },
         effect: { type: "object" },
+        grantedSpellIds: { type: "array", items: { type: "string" } },
       },
       required: ["name", "category"],
     },
@@ -860,7 +862,10 @@ export function handleMcpRequest(
         if (args.equip !== false) {
           nextEquip = toggleEquipItem(nextEquip, newInstance.id);
         }
-        const updated: BaseCharacter = { ...existing, equipment: nextEquip };
+        let updated: BaseCharacter = { ...existing, equipment: nextEquip };
+        if (spellsDb) {
+          updated = syncItemGrantedSpells(updated, spellsDb.list());
+        }
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
           classCatalog: mergedClassCatalog,
         });
@@ -890,6 +895,9 @@ export function handleMcpRequest(
           armor: args.armor as never,
           weapon: args.weapon as never,
           effect: args.effect as never,
+          grantedSpellIds: Array.isArray(args.grantedSpellIds)
+            ? (args.grantedSpellIds as string[])
+            : undefined,
         });
         return { jsonrpc: "2.0", id, result: toolResult({ item }) };
       }

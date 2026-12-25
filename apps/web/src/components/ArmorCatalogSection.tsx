@@ -3,6 +3,7 @@ import {
   type ArmorSpec,
   type ArmorType,
   type CatalogItem,
+  type CatalogSpell,
   type CharacterProficiencies,
   type Effect,
   type EquipmentCategory,
@@ -22,6 +23,7 @@ import { InfoIcon } from "./VellumIcons.js";
 interface ArmorCatalogSectionProps {
   equipment: EquipmentItem[];
   catalogItems: CatalogItem[];
+  catalogSpells: CatalogSpell[];
   strScore: number;
   attunement: { used: number; max: number };
   proficiencies?: CharacterProficiencies;
@@ -143,6 +145,7 @@ function isBodyArmorType(type?: ArmorType): boolean {
 export function ArmorCatalogSection({
   equipment,
   catalogItems,
+  catalogSpells,
   strScore,
   attunement,
   proficiencies,
@@ -201,6 +204,8 @@ export function ArmorCatalogSection({
   const [tagsText, setTagsText] = useState("");
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [grantedSpellIds, setGrantedSpellIds] = useState<string[]>([]);
+  const [spellPickerSearch, setSpellPickerSearch] = useState("");
   const [addToSheetAfter, setAddToSheetAfter] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -409,6 +414,7 @@ export function ArmorCatalogSection({
         armor,
         weapon,
         effect,
+        grantedSpellIds: grantedSpellIds.length > 0 ? grantedSpellIds : undefined,
       });
 
       if (addToSheetAfter) {
@@ -426,6 +432,8 @@ export function ArmorCatalogSection({
       setTagsText("");
       setDescription("");
       setImageUrl("");
+      setGrantedSpellIds([]);
+      setSpellPickerSearch("");
       setRightMode("database");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Erro ao salvar item.");
@@ -702,6 +710,12 @@ export function ArmorCatalogSection({
                                         Sint.
                                       </span>
                                     </Tooltip>
+                                  )}
+                                  {item.grantedSpellIds && item.grantedSpellIds.length > 0 && (
+                                    <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                                      ✦ {item.grantedSpellIds.length} magia
+                                      {item.grantedSpellIds.length > 1 ? "s" : ""}
+                                    </span>
                                   )}
                                   {item.armor?.stealthDisadvantage && (
                                     <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
@@ -1025,6 +1039,12 @@ export function ArmorCatalogSection({
                                 Sint.
                               </span>
                             )}
+                            {item.grantedSpellIds && item.grantedSpellIds.length > 0 && (
+                              <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                                ✦ {item.grantedSpellIds.length} magia
+                                {item.grantedSpellIds.length > 1 ? "s" : ""}
+                              </span>
+                            )}
                             {item.armor?.stealthDisadvantage && (
                               <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">
                                 Desv. Furtiv.
@@ -1317,6 +1337,60 @@ export function ArmorCatalogSection({
                     </div>
                   </div>
 
+                  {/* Optional Granted Spells Picker */}
+                  <div className="rounded-xl border border-stone-800 bg-stone-950 p-3">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                        Magias concedidas pelo item (Opcional)
+                      </span>
+                      {grantedSpellIds.length > 0 && (
+                        <span className="font-mono text-[10px] text-purple-200">
+                          {grantedSpellIds.length} selecionada(s)
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={spellPickerSearch}
+                      onChange={(e) => setSpellPickerSearch(e.target.value)}
+                      placeholder="Filtrar magias da Database Geral (ex.: Bola de Fogo, Escudo)..."
+                      className="mb-2 w-full rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-500"
+                    />
+                    <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+                      {catalogSpells
+                        .filter(
+                          (sp) =>
+                            !spellPickerSearch.trim() ||
+                            sp.name.toLowerCase().includes(spellPickerSearch.trim().toLowerCase()),
+                        )
+                        .slice(0, 30)
+                        .map((sp) => {
+                          const active = grantedSpellIds.includes(sp.id);
+                          return (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              onClick={() =>
+                                setGrantedSpellIds((prev) =>
+                                  prev.includes(sp.id)
+                                    ? prev.filter((id) => id !== sp.id)
+                                    : [...prev, sp.id],
+                                )
+                              }
+                              className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                                active
+                                  ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50"
+                                  : "bg-stone-900 text-stone-400 hover:text-stone-200"
+                              }`}
+                            >
+                              {active ? "✓ " : "+ "}
+                              {sp.name} ({sp.level === 0 ? "T" : `${sp.level}º`})
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+
                   <label className="flex items-center gap-2 text-xs text-stone-300">
                     <input
                       type="checkbox"
@@ -1432,6 +1506,62 @@ export function ArmorCatalogSection({
                           className="w-20 rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100"
                         />
                       </div>
+                      {/* Optional Granted Spells Picker */}
+                      <div className="rounded-xl border border-stone-800 bg-stone-950 p-3">
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                            Magias concedidas pelo item (Opcional)
+                          </span>
+                          {grantedSpellIds.length > 0 && (
+                            <span className="font-mono text-[10px] text-purple-200">
+                              {grantedSpellIds.length} selecionada(s)
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={spellPickerSearch}
+                          onChange={(e) => setSpellPickerSearch(e.target.value)}
+                          placeholder="Filtrar magias da Database Geral (ex.: Bola de Fogo, Escudo)..."
+                          className="mb-2 w-full rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-500"
+                        />
+                        <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+                          {catalogSpells
+                            .filter(
+                              (sp) =>
+                                !spellPickerSearch.trim() ||
+                                sp.name
+                                  .toLowerCase()
+                                  .includes(spellPickerSearch.trim().toLowerCase()),
+                            )
+                            .slice(0, 30)
+                            .map((sp) => {
+                              const active = grantedSpellIds.includes(sp.id);
+                              return (
+                                <button
+                                  key={sp.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setGrantedSpellIds((prev) =>
+                                      prev.includes(sp.id)
+                                        ? prev.filter((id) => id !== sp.id)
+                                        : [...prev, sp.id],
+                                    )
+                                  }
+                                  className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                                    active
+                                      ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50"
+                                      : "bg-stone-900 text-stone-400 hover:text-stone-200"
+                                  }`}
+                                >
+                                  {active ? "✓ " : "+ "}
+                                  {sp.name} ({sp.level === 0 ? "T" : `${sp.level}º`})
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+
                       <label className="flex items-center gap-2 text-xs text-stone-300">
                         <input
                           type="checkbox"
@@ -1474,6 +1604,62 @@ export function ArmorCatalogSection({
                       </select>
                     </div>
                     <div className="flex items-end pb-2">
+                      {/* Optional Granted Spells Picker */}
+                      <div className="rounded-xl border border-stone-800 bg-stone-950 p-3">
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                            Magias concedidas pelo item (Opcional)
+                          </span>
+                          {grantedSpellIds.length > 0 && (
+                            <span className="font-mono text-[10px] text-purple-200">
+                              {grantedSpellIds.length} selecionada(s)
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={spellPickerSearch}
+                          onChange={(e) => setSpellPickerSearch(e.target.value)}
+                          placeholder="Filtrar magias da Database Geral (ex.: Bola de Fogo, Escudo)..."
+                          className="mb-2 w-full rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-500"
+                        />
+                        <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+                          {catalogSpells
+                            .filter(
+                              (sp) =>
+                                !spellPickerSearch.trim() ||
+                                sp.name
+                                  .toLowerCase()
+                                  .includes(spellPickerSearch.trim().toLowerCase()),
+                            )
+                            .slice(0, 30)
+                            .map((sp) => {
+                              const active = grantedSpellIds.includes(sp.id);
+                              return (
+                                <button
+                                  key={sp.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setGrantedSpellIds((prev) =>
+                                      prev.includes(sp.id)
+                                        ? prev.filter((id) => id !== sp.id)
+                                        : [...prev, sp.id],
+                                    )
+                                  }
+                                  className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                                    active
+                                      ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50"
+                                      : "bg-stone-900 text-stone-400 hover:text-stone-200"
+                                  }`}
+                                >
+                                  {active ? "✓ " : "+ "}
+                                  {sp.name} ({sp.level === 0 ? "T" : `${sp.level}º`})
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+
                       <label className="flex items-center gap-2 text-xs text-stone-300">
                         <input
                           type="checkbox"
@@ -1520,6 +1706,60 @@ export function ArmorCatalogSection({
                       placeholder="ex.: 1 ou 19"
                       className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 font-mono text-xs text-stone-100 disabled:opacity-40"
                     />
+                  </div>
+
+                  {/* Optional Granted Spells Picker */}
+                  <div className="rounded-xl border border-stone-800 bg-stone-950 p-3">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                        Magias concedidas pelo item (Opcional)
+                      </span>
+                      {grantedSpellIds.length > 0 && (
+                        <span className="font-mono text-[10px] text-purple-200">
+                          {grantedSpellIds.length} selecionada(s)
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={spellPickerSearch}
+                      onChange={(e) => setSpellPickerSearch(e.target.value)}
+                      placeholder="Filtrar magias da Database Geral (ex.: Bola de Fogo, Escudo)..."
+                      className="mb-2 w-full rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-500"
+                    />
+                    <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+                      {catalogSpells
+                        .filter(
+                          (sp) =>
+                            !spellPickerSearch.trim() ||
+                            sp.name.toLowerCase().includes(spellPickerSearch.trim().toLowerCase()),
+                        )
+                        .slice(0, 30)
+                        .map((sp) => {
+                          const active = grantedSpellIds.includes(sp.id);
+                          return (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              onClick={() =>
+                                setGrantedSpellIds((prev) =>
+                                  prev.includes(sp.id)
+                                    ? prev.filter((id) => id !== sp.id)
+                                    : [...prev, sp.id],
+                                )
+                              }
+                              className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                                active
+                                  ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50"
+                                  : "bg-stone-900 text-stone-400 hover:text-stone-200"
+                              }`}
+                            >
+                              {active ? "✓ " : "+ "}
+                              {sp.name} ({sp.level === 0 ? "T" : `${sp.level}º`})
+                            </button>
+                          );
+                        })}
+                    </div>
                   </div>
 
                   <label className="flex items-center gap-2 text-xs text-stone-300">
@@ -1598,6 +1838,60 @@ export function ArmorCatalogSection({
                       )}
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Optional Granted Spells Picker */}
+              <div className="rounded-xl border border-stone-800 bg-stone-950 p-3">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                    Magias concedidas pelo item (Opcional)
+                  </span>
+                  {grantedSpellIds.length > 0 && (
+                    <span className="font-mono text-[10px] text-purple-200">
+                      {grantedSpellIds.length} selecionada(s)
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={spellPickerSearch}
+                  onChange={(e) => setSpellPickerSearch(e.target.value)}
+                  placeholder="Filtrar magias da Database Geral (ex.: Bola de Fogo, Escudo)..."
+                  className="mb-2 w-full rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-500"
+                />
+                <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+                  {catalogSpells
+                    .filter(
+                      (sp) =>
+                        !spellPickerSearch.trim() ||
+                        sp.name.toLowerCase().includes(spellPickerSearch.trim().toLowerCase()),
+                    )
+                    .slice(0, 30)
+                    .map((sp) => {
+                      const active = grantedSpellIds.includes(sp.id);
+                      return (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() =>
+                            setGrantedSpellIds((prev) =>
+                              prev.includes(sp.id)
+                                ? prev.filter((id) => id !== sp.id)
+                                : [...prev, sp.id],
+                            )
+                          }
+                          className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                            active
+                              ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50"
+                              : "bg-stone-900 text-stone-400 hover:text-stone-200"
+                          }`}
+                        >
+                          {active ? "✓ " : "+ "}
+                          {sp.name} ({sp.level === 0 ? "T" : `${sp.level}º`})
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
 

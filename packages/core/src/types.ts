@@ -247,6 +247,8 @@ export interface EquipmentItem {
   armor?: ArmorSpec;
   weapon?: WeaponSpec;
   effect?: Effect;
+  /** Optional catalog spell IDs granted while equipped (and attuned if required) */
+  grantedSpellIds?: string[];
 }
 
 export interface CatalogItem {
@@ -264,6 +266,8 @@ export interface CatalogItem {
   armor?: ArmorSpec;
   weapon?: WeaponSpec;
   effect?: Effect;
+  /** Optional catalog spell IDs granted while equipped (and attuned if required) */
+  grantedSpellIds?: string[];
   isSystem: boolean;
   createdBy?: string;
   createdAt: string;
@@ -478,6 +482,9 @@ export interface SpellDefinition {
 export interface CharacterSpell extends SpellDefinition {
   prepared?: boolean;
   alwaysPrepared?: boolean;
+  /** Set when this spell is automatically granted by an equipped/attuned item */
+  sourceItemId?: string;
+  sourceItemName?: string;
 }
 
 export interface CatalogSpell extends SpellDefinition {

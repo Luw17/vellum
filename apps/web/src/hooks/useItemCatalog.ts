@@ -23,6 +23,7 @@ export interface CreateCustomItemPayload {
   armor?: ArmorSpec;
   weapon?: WeaponSpec;
   effect?: Effect;
+  grantedSpellIds?: string[];
 }
 
 export function useItemCatalog(token: string | null) {

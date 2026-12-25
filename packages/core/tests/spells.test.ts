@@ -11,6 +11,7 @@ import {
   restoreSpellSlotsOnRest,
   rollSpellAttack,
   rollSpellDamageOrHeal,
+  syncItemGrantedSpells,
 } from "../src/index.js";
 
 describe("Spells module (data-driven spellcasting)", () => {
@@ -135,5 +136,38 @@ describe("Spells module (data-driven spellcasting)", () => {
       rng: { nextInt: () => 5 },
     });
     expect(dmgWithProf.total).toBe(13);
+  });
+
+  it("syncs item-granted spells when equipped/attuned and removes them when unequipped", () => {
+    const base = createDemoCharacter();
+    base.spells = [];
+    base.equipment = [
+      {
+        id: "eq-staff-fire",
+        name: "Cajado de Fogo",
+        category: "weapon",
+        equipped: true,
+        requiresAttunement: true,
+        attuned: false,
+        grantedSpellIds: ["dnd5e-spell-fireball"],
+      },
+    ];
+
+    // Equipped but NOT attuned yet -> no spell granted
+    let synced = syncItemGrantedSpells(base, DND5E_STANDARD_SPELLS);
+    expect(synced.spells ?? []).toHaveLength(0);
+
+    // Now attuned -> Fireball appears as alwaysPrepared from Cajado de Fogo
+    if (base.equipment[0]) base.equipment[0].attuned = true;
+    synced = syncItemGrantedSpells(base, DND5E_STANDARD_SPELLS);
+    expect(synced.spells).toHaveLength(1);
+    expect(synced.spells?.[0]?.name).toBe("Bola de Fogo");
+    expect(synced.spells?.[0]?.alwaysPrepared).toBe(true);
+    expect(synced.spells?.[0]?.sourceItemName).toBe("Cajado de Fogo");
+
+    // Unequipped -> automatically removed
+    if (synced.equipment?.[0]) synced.equipment[0].equipped = false;
+    synced = syncItemGrantedSpells(synced, DND5E_STANDARD_SPELLS);
+    expect(synced.spells ?? []).toHaveLength(0);
   });
 });
