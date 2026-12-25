@@ -5,6 +5,7 @@ import type {
   Effect,
   EquipmentCategory,
   ItemRarity,
+  WeaponSpec,
 } from "@vellum/core";
 import { useCallback, useEffect, useState } from "react";
 
@@ -20,6 +21,7 @@ export interface CreateCustomItemPayload {
   weightKg?: number;
   costGp?: number;
   armor?: ArmorSpec;
+  weapon?: WeaponSpec;
   effect?: Effect;
 }
 
@@ -30,15 +32,19 @@ export function useItemCatalog(token: string | null) {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/items");
+      const res = await fetch("/api/items", {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       if (res.ok) {
         const data = (await res.json()) as { items: CatalogItem[] };
         setItems(data.items);
       }
+    } catch {
+      // Ignore transient network errors (e.g. dev server restarting)
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     void refresh();

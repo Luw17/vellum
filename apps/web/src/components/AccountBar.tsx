@@ -29,7 +29,6 @@ export function AccountBar({
   characters,
   apiKeys,
   activeCharacterId,
-  classCatalog,
   onLogin,
   onRegister,
   onLogout,
@@ -49,8 +48,6 @@ export function AccountBar({
 
   // New character form state
   const [newCharName, setNewCharName] = useState("");
-  const [newCharClass, setNewCharClass] = useState("fighter");
-  const [newCharTemplate, setNewCharTemplate] = useState<"blank" | "demo">("blank");
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
 
@@ -81,8 +78,7 @@ export function AccountBar({
     try {
       await onCreateCharacter({
         name: newCharName.trim(),
-        template: newCharTemplate,
-        classId: newCharClass,
+        template: "blank",
       });
       setNewCharName("");
       setOpen(false);
@@ -270,28 +266,6 @@ export function AccountBar({
                   required
                   className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
                 />
-                <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    value={newCharTemplate}
-                    onChange={(e) => setNewCharTemplate(e.target.value as "blank" | "demo")}
-                    className="rounded-xl border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
-                  >
-                    <option value="blank">Em branco (Nv 1)</option>
-                    <option value="demo">Modelo Kael (Nv 5)</option>
-                  </select>
-                  <select
-                    value={newCharClass}
-                    onChange={(e) => setNewCharClass(e.target.value)}
-                    disabled={newCharTemplate === "demo"}
-                    className="rounded-xl border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200 disabled:opacity-50"
-                  >
-                    {Object.values(classCatalog).map((cls) => (
-                      <option key={cls.id} value={cls.id}>
-                        {cls.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
                 {error && <p className="text-xs text-rose-400">{error}</p>}
                 <button
                   type="submit"

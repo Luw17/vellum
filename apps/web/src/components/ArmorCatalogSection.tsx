@@ -3,11 +3,16 @@ import {
   type ArmorSpec,
   type ArmorType,
   type CatalogItem,
+  type CharacterProficiencies,
   type Effect,
   type EquipmentCategory,
   type EquipmentItem,
   type ItemRarity,
+  type WeaponCategory,
+  type WeaponProperty,
+  type WeaponSpec,
   catalogItemToEquipment,
+  isProficientWithArmor,
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomItemPayload } from "../hooks/useItemCatalog.js";
@@ -19,6 +24,7 @@ interface ArmorCatalogSectionProps {
   catalogItems: CatalogItem[];
   strScore: number;
   attunement: { used: number; max: number };
+  proficiencies?: CharacterProficiencies;
   currentUsername?: string;
   onToggleEquipment: (itemId: string) => void;
   onToggleAttunement: (itemId: string) => string | null;
@@ -54,6 +60,41 @@ const RARITY_BADGE: Record<ItemRarity, { label: string; cls: string }> = {
   very_rare: { label: "Muito Raro", cls: "bg-purple-500/15 text-purple-300" },
   legendary: { label: "Lendário", cls: "bg-amber-500/20 text-amber-300" },
 };
+
+const WEAPON_PROP_LABEL: Record<WeaponProperty, string> = {
+  finesse: "Acuidade",
+  light: "Leve",
+  heavy: "Pesada",
+  two_handed: "Duas Mãos",
+  versatile: "Versátil",
+  reach: "Alcance",
+  thrown: "Arremesso",
+  ammunition: "Munição",
+  loading: "Recarga",
+};
+
+const DAMAGE_TYPE_LABEL: Record<string, string> = {
+  slashing: "cortante",
+  piercing: "perfurante",
+  bludgeoning: "concussão",
+  fire: "fogo",
+  cold: "frio",
+  lightning: "elétrico",
+  acid: "ácido",
+  poison: "veneno",
+  necrotic: "necrótico",
+  radiant: "radiante",
+  force: "energia",
+  psychic: "psíquico",
+  thunder: "trovão",
+};
+
+function formatWeaponSummary(weapon: WeaponSpec): string {
+  const magic = weapon.magicBonus ? ` +${weapon.magicBonus}` : "";
+  const extra = weapon.extraDamageFormula ? ` + ${weapon.extraDamageFormula}` : "";
+  const dt = DAMAGE_TYPE_LABEL[weapon.damageType] ?? weapon.damageType;
+  return `${weapon.damageFormula}${magic}${extra} ${dt}`;
+}
 
 function formatArmorAcSummary(armor: ArmorSpec): string {
   const bonus = armor.magicBonus ?? 0;
@@ -104,6 +145,7 @@ export function ArmorCatalogSection({
   catalogItems,
   strScore,
   attunement,
+  proficiencies,
   currentUsername,
   onToggleEquipment,
   onToggleAttunement,
@@ -119,14 +161,28 @@ export function ArmorCatalogSection({
   const [catalogSearch, setCatalogSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | EquipmentCategory | "custom">("all");
   const [armorSubFilter, setArmorSubFilter] = useState<"all" | "light" | "medium" | "heavy">("all");
+  const [weaponSubFilter, setWeaponSubFilter] = useState<
+    "all" | "simple_melee" | "simple_ranged" | "martial_melee" | "martial_ranged"
+  >("all");
   const [notice, setNotice] = useState<string | null>(null);
 
   // Custom item form state
-  const [createCategory, setCreateCategory] = useState<"armor" | "shield" | "accessory" | "gear">(
-    "armor",
-  );
+  const [createCategory, setCreateCategory] = useState<
+    "weapon" | "armor" | "shield" | "accessory" | "gear"
+  >("weapon");
   const [name, setName] = useState("");
   const [rarity, setRarity] = useState<ItemRarity>("common");
+
+  // Weapon-specific fields
+  const [weaponCategory, setWeaponCategory] = useState<WeaponCategory>("martial_melee");
+  const [weaponDamage, setWeaponDamage] = useState("1d8");
+  const [weaponVersatile, setWeaponVersatile] = useState("");
+  const [weaponDamageType, setWeaponDamageType] = useState("slashing");
+  const [weaponMagicBonus, setWeaponMagicBonus] = useState("0");
+  const [weaponExtraDamage, setWeaponExtraDamage] = useState("");
+  const [weaponExtraType, setWeaponExtraType] = useState("fire");
+  const [weaponRange, setWeaponRange] = useState("");
+  const [weaponProps, setWeaponProps] = useState<WeaponProperty[]>([]);
   const [armorType, setArmorType] = useState<ArmorType>("medium");
   const [baseAc, setBaseAc] = useState("14");
   const [dexCapMode, setDexCapMode] = useState<string>("2");
@@ -215,7 +271,9 @@ export function ArmorCatalogSection({
     onAddEquipment(catalogItemToEquipment(catalogItem, { equipped: false }), true);
   };
 
-  const handleCreateCategoryChange = (next: "armor" | "shield" | "accessory" | "gear") => {
+  const handleCreateCategoryChange = (
+    next: "weapon" | "armor" | "shield" | "accessory" | "gear",
+  ) => {
     setCreateCategory(next);
     if (next === "shield") {
       setArmorType("shield");
@@ -228,6 +286,12 @@ export function ArmorCatalogSection({
       setBaseAc("14");
       setDexCapMode("2");
     }
+  };
+
+  const toggleWeaponProp = (prop: WeaponProperty) => {
+    setWeaponProps((prev) =>
+      prev.includes(prop) ? prev.filter((p) => p !== prop) : [...prev, prop],
+    );
   };
 
   const handleArmorTypeChange = (nextType: ArmorType) => {
@@ -274,9 +338,23 @@ export function ArmorCatalogSection({
         .filter(Boolean);
 
       let armor: ArmorSpec | undefined;
+      let weapon: WeaponSpec | undefined;
       let effect: Effect | undefined;
 
-      if (createCategory === "armor" || createCategory === "shield") {
+      if (createCategory === "weapon") {
+        const parsedMagic = Number.parseInt(weaponMagicBonus, 10) || 0;
+        weapon = {
+          weaponCategory,
+          damageFormula: weaponDamage.trim() || "1d8",
+          versatileDamageFormula: weaponVersatile.trim() || undefined,
+          damageType: weaponDamageType.trim() || "slashing",
+          properties: weaponProps,
+          range: weaponRange.trim() || undefined,
+          magicBonus: parsedMagic !== 0 ? parsedMagic : undefined,
+          extraDamageFormula: weaponExtraDamage.trim() || undefined,
+          extraDamageType: weaponExtraDamage.trim() ? weaponExtraType : undefined,
+        };
+      } else if (createCategory === "armor" || createCategory === "shield") {
         const effType: ArmorType = createCategory === "shield" ? "shield" : armorType;
         const dexBonusCap =
           dexCapMode === "unlimited" ? null : Math.max(0, Number.parseInt(dexCapMode, 10) || 0);
@@ -321,11 +399,15 @@ export function ArmorCatalogSection({
         category: createCategory,
         rarity,
         accessorySlot: createCategory === "accessory" ? accessorySlot : undefined,
-        requiresAttunement: createCategory === "accessory" ? requiresAttunement : undefined,
+        requiresAttunement:
+          createCategory === "accessory" || createCategory === "weapon"
+            ? requiresAttunement
+            : undefined,
         tags,
         description: description.trim() || undefined,
         imageUrl: imageUrl.trim() || undefined,
         armor,
+        weapon,
         effect,
       });
 
@@ -377,6 +459,13 @@ export function ArmorCatalogSection({
     ) {
       return false;
     }
+    if (
+      categoryFilter === "weapon" &&
+      weaponSubFilter !== "all" &&
+      item.weapon?.weaponCategory !== weaponSubFilter
+    ) {
+      return false;
+    }
     if (catalogSearch.trim()) {
       const q = catalogSearch.trim().toLowerCase();
       const hay = `${item.name} ${item.description ?? ""} ${item.tags.join(" ")}`.toLowerCase();
@@ -392,6 +481,7 @@ export function ArmorCatalogSection({
     imageUrl?: string;
     category: EquipmentCategory;
     armor?: ArmorSpec;
+    weapon?: WeaponSpec;
     accessorySlot?: AccessorySlot;
   }) => {
     if (item.imageUrl) {
@@ -404,7 +494,12 @@ export function ArmorCatalogSection({
       );
     }
     let emoji = "🎒";
-    if (item.category === "shield" || item.armor?.armorType === "shield") emoji = "🛡️";
+    if (item.category === "weapon" || item.weapon) {
+      const isRanged =
+        item.weapon?.weaponCategory === "simple_ranged" ||
+        item.weapon?.weaponCategory === "martial_ranged";
+      emoji = isRanged ? "🏹" : "⚔️";
+    } else if (item.category === "shield" || item.armor?.armorType === "shield") emoji = "🛡️";
     else if (item.armor?.armorType === "heavy") emoji = "🪖";
     else if (item.armor?.armorType === "medium") emoji = "🦺";
     else if (item.armor?.armorType === "light") emoji = "🧥";
@@ -496,6 +591,7 @@ export function ArmorCatalogSection({
               {(
                 [
                   { id: "all", label: "Todos" },
+                  { id: "weapon", label: "Armas" },
                   { id: "armor", label: "Armaduras" },
                   { id: "shield", label: "Escudos" },
                   { id: "accessory", label: "Acessórios" },
@@ -559,6 +655,24 @@ export function ArmorCatalogSection({
                                   {item.name}
                                 </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  {item.weapon && (
+                                    <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
+                                      {formatWeaponSummary(item.weapon)}
+                                    </span>
+                                  )}
+                                  {item.weapon?.properties.slice(0, 3).map((prop) => (
+                                    <span
+                                      key={prop}
+                                      className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300"
+                                    >
+                                      {WEAPON_PROP_LABEL[prop]}
+                                    </span>
+                                  ))}
+                                  {item.weapon?.range && (
+                                    <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
+                                      {item.weapon.range}
+                                    </span>
+                                  )}
                                   {item.armor && (
                                     <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                                       {formatArmorAcSummary(item.armor)}
@@ -598,6 +712,15 @@ export function ArmorCatalogSection({
                                       Vant. Furtiv.
                                     </span>
                                   )}
+                                  {item.armor &&
+                                    item.equipped &&
+                                    !isProficientWithArmor(item.armor.armorType, proficiencies) && (
+                                      <Tooltip content="Sem proficiência com este tipo de armadura/escudo (em D&D 5e causa desvantagem em ataques/testes de FOR e DES e impede conjurar magias).">
+                                        <span className="cursor-help rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                                          Sem Proficiência
+                                        </span>
+                                      </Tooltip>
+                                    )}
                                   {item.armor?.minStrength && (
                                     <span
                                       className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
@@ -735,6 +858,7 @@ export function ArmorCatalogSection({
                 {(
                   [
                     { id: "all", label: "Todos" },
+                    { id: "weapon", label: "Armas" },
                     { id: "armor", label: "Armaduras" },
                     { id: "shield", label: "Escudos" },
                     { id: "accessory", label: "Acessórios & Mágicos" },
@@ -748,6 +872,7 @@ export function ArmorCatalogSection({
                     onClick={() => {
                       setCategoryFilter(f.id);
                       setArmorSubFilter("all");
+                      setWeaponSubFilter("all");
                     }}
                     className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
                       categoryFilter === f.id
@@ -759,6 +884,34 @@ export function ArmorCatalogSection({
                   </button>
                 ))}
               </div>
+
+              {/* Sub-filters when viewing Weapons */}
+              {categoryFilter === "weapon" && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { id: "all", label: "Todas Armas" },
+                      { id: "simple_melee", label: "Simples (Corpo)" },
+                      { id: "simple_ranged", label: "Simples (Dist.)" },
+                      { id: "martial_melee", label: "Marciais (Corpo)" },
+                      { id: "martial_ranged", label: "Marciais (Dist.)" },
+                    ] as const
+                  ).map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setWeaponSubFilter(sub.id)}
+                      className={`rounded-md px-2 py-1 text-[10px] font-semibold transition ${
+                        weaponSubFilter === sub.id
+                          ? "bg-stone-800 text-stone-100"
+                          : "bg-stone-950/60 text-stone-500 hover:text-stone-300"
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Sub-filters when viewing Armors */}
               {categoryFilter === "armor" && (
@@ -831,6 +984,24 @@ export function ArmorCatalogSection({
                           </div>
 
                           <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {item.weapon && (
+                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
+                                {formatWeaponSummary(item.weapon)}
+                              </span>
+                            )}
+                            {item.weapon?.properties.slice(0, 3).map((prop) => (
+                              <span
+                                key={prop}
+                                className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300"
+                              >
+                                {WEAPON_PROP_LABEL[prop]}
+                              </span>
+                            ))}
+                            {item.weapon?.range && (
+                              <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
+                                {item.weapon.range}
+                              </span>
+                            )}
                             {item.armor && (
                               <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                                 {formatArmorAcSummary(item.armor)}
@@ -936,9 +1107,10 @@ export function ArmorCatalogSection({
               </p>
 
               {/* Category selector */}
-              <div className="grid grid-cols-4 gap-1 rounded-xl bg-stone-950 p-1">
+              <div className="grid grid-cols-5 gap-1 rounded-xl bg-stone-950 p-1">
                 {(
                   [
+                    { id: "weapon", label: "Arma" },
                     { id: "armor", label: "Armadura" },
                     { id: "shield", label: "Escudo" },
                     { id: "accessory", label: "Acessório" },
@@ -981,6 +1153,180 @@ export function ArmorCatalogSection({
                   <option value="legendary">Lendário</option>
                 </select>
               </div>
+
+              {/* Weapon specific fields */}
+              {createCategory === "weapon" && (
+                <div className="flex flex-col gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="weapon-cat"
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                      >
+                        Categoria
+                      </label>
+                      <select
+                        id="weapon-cat"
+                        value={weaponCategory}
+                        onChange={(e) => setWeaponCategory(e.target.value as WeaponCategory)}
+                        className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
+                      >
+                        <option value="simple_melee">Simples Corpo a Corpo</option>
+                        <option value="simple_ranged">Simples À Distância</option>
+                        <option value="martial_melee">Marcial Corpo a Corpo</option>
+                        <option value="martial_ranged">Marcial À Distância</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="weapon-dmg"
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                      >
+                        Dado de Dano
+                      </label>
+                      <input
+                        id="weapon-dmg"
+                        type="text"
+                        value={weaponDamage}
+                        onChange={(e) => setWeaponDamage(e.target.value)}
+                        placeholder="1d8, 2d6..."
+                        className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="weapon-dmg-type"
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                      >
+                        Tipo de Dano
+                      </label>
+                      <select
+                        id="weapon-dmg-type"
+                        value={weaponDamageType}
+                        onChange={(e) => setWeaponDamageType(e.target.value)}
+                        className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
+                      >
+                        <option value="slashing">Cortante</option>
+                        <option value="piercing">Perfurante</option>
+                        <option value="bludgeoning">Concussão</option>
+                        <option value="fire">Fogo</option>
+                        <option value="cold">Frio</option>
+                        <option value="lightning">Elétrico</option>
+                        <option value="radiant">Radiante</option>
+                        <option value="necrotic">Necrótico</option>
+                        <option value="force">Energia</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="weapon-magic"
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                      >
+                        Bônus Mágico (+Atq/+Dano)
+                      </label>
+                      <input
+                        id="weapon-magic"
+                        type="number"
+                        min={-3}
+                        max={5}
+                        value={weaponMagicBonus}
+                        onChange={(e) => setWeaponMagicBonus(e.target.value)}
+                        className="w-full rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="weapon-extra"
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                      >
+                        Dano Extra (opcional)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          id="weapon-extra"
+                          type="text"
+                          value={weaponExtraDamage}
+                          onChange={(e) => setWeaponExtraDamage(e.target.value)}
+                          placeholder="ex.: 1d6"
+                          className="w-20 rounded-xl border border-stone-800 bg-stone-950 px-2 py-2 font-mono text-xs text-stone-100"
+                        />
+                        <select
+                          value={weaponExtraType}
+                          onChange={(e) => setWeaponExtraType(e.target.value)}
+                          className="flex-1 rounded-xl border border-stone-800 bg-stone-950 px-2 py-2 text-xs text-stone-200"
+                        >
+                          <option value="fire">Fogo</option>
+                          <option value="cold">Frio</option>
+                          <option value="lightning">Elétrico</option>
+                          <option value="radiant">Radiante</option>
+                          <option value="necrotic">Necrótico</option>
+                          <option value="poison">Veneno</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="weapon-range"
+                        className="mb-1 block text-[10px] font-semibold uppercase text-stone-400"
+                      >
+                        Alcance / Versátil (opcional)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          id="weapon-range"
+                          type="text"
+                          value={weaponRange}
+                          onChange={(e) => setWeaponRange(e.target.value)}
+                          placeholder="24/96 m"
+                          className="w-1/2 rounded-xl border border-stone-800 bg-stone-950 px-2 py-2 font-mono text-xs text-stone-100"
+                        />
+                        <input
+                          type="text"
+                          value={weaponVersatile}
+                          onChange={(e) => setWeaponVersatile(e.target.value)}
+                          placeholder="2M: 1d10"
+                          className="w-1/2 rounded-xl border border-stone-800 bg-stone-950 px-2 py-2 font-mono text-xs text-stone-100"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 text-[10px] font-semibold uppercase text-stone-400">
+                      Propriedades da Arma
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(Object.keys(WEAPON_PROP_LABEL) as WeaponProperty[]).map((prop) => {
+                        const active = weaponProps.includes(prop);
+                        return (
+                          <button
+                            key={prop}
+                            type="button"
+                            onClick={() => toggleWeaponProp(prop)}
+                            className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                              active
+                                ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                                : "bg-stone-900 text-stone-400 hover:text-stone-200"
+                            }`}
+                          >
+                            {WEAPON_PROP_LABEL[prop]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-stone-300">
+                    <input
+                      type="checkbox"
+                      checked={requiresAttunement}
+                      onChange={(e) => setRequiresAttunement(e.target.checked)}
+                      className="accent-sky-400"
+                    />
+                    Requer Sintonização (Attunement)
+                  </label>
+                </div>
+              )}
 
               {/* Armor / Shield specific fields */}
               {(createCategory === "armor" || createCategory === "shield") && (

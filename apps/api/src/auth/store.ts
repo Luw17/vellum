@@ -1,7 +1,12 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type BaseCharacter, createDemoCharacter } from "@vellum/core";
+import {
+  type BaseCharacter,
+  STARTER_CLASS_CATALOG,
+  createDemoCharacter,
+  syncCharacterWithClasses,
+} from "@vellum/core";
 
 export interface PublicUser {
   id: string;
@@ -62,13 +67,15 @@ function verifyPassword(password: string, salt: string, expectedHex: string): bo
   return timingSafeEqual(actual, expected);
 }
 
-export function createBlankCharacter(name: string, classId = "fighter"): BaseCharacter {
+export function createBlankCharacter(name: string, classId?: string): BaseCharacter {
   const id = `char-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
-  return {
+  const cleanClassId = classId?.trim() || undefined;
+  const hitDie = cleanClassId ? (STARTER_CLASS_CATALOG[cleanClassId]?.hitDie ?? 10) : 0;
+  const blank: BaseCharacter = {
     id,
     name: name.trim() || "Novo Personagem",
     rulesetId: "dnd5e-base",
-    classes: [{ classId, level: 1 }],
+    classes: cleanClassId ? [{ classId: cleanClassId, level: 1 }] : [],
     attributes: {
       str: 10,
       dex: 10,
@@ -80,9 +87,11 @@ export function createBlankCharacter(name: string, classId = "fighter"): BaseCha
     savingThrows: {},
     skills: {},
     hp: {
-      current: 10,
-      maxBase: 10,
+      current: hitDie,
+      maxBase: hitDie,
       temp: 0,
+      mode: "fixed",
+      levelGains: cleanClassId ? [{ level: 1, classId: cleanClassId, hitDie, roll: hitDie }] : [],
     },
     baseSpeed: 9,
     resources: [],
@@ -102,6 +111,7 @@ export function createBlankCharacter(name: string, classId = "fighter"): BaseCha
       },
     ],
   };
+  return cleanClassId ? syncCharacterWithClasses(blank, STARTER_CLASS_CATALOG) : blank;
 }
 
 export class AccountStore {

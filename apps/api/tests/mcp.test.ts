@@ -108,6 +108,87 @@ describe("Vellum MCP Server (/mcp) & Personal API Keys", () => {
     // Base AC 10 + 4 DEX + 1 Fighter Defense + 2 Manto Élfico = 17
     expect(effPayload.effective.combat.ac).toBe(17);
 
+    // 4b. Test full catalog & inventory/resource/companion/note MCP tools
+    const clsRes = await mcpCall("tools/call", {
+      name: "create_catalog_class",
+      arguments: { name: "Alquimista Teste", hitDie: 8, savingThrowProficiencies: ["dex", "int"] },
+    });
+    expect(clsRes.statusCode).toBe(200);
+    expect(JSON.parse(clsRes.json().result.content[0].text).classDef.name).toBe("Alquimista Teste");
+
+    const itemRes = await mcpCall("tools/call", {
+      name: "create_catalog_item",
+      arguments: {
+        name: "Rifle Arcano",
+        category: "weapon",
+        rarity: "rare",
+        requiresAttunement: true,
+        weapon: {
+          weaponCategory: "martial_ranged",
+          damageFormula: "1d8",
+          damageType: "piercing",
+          properties: ["ammunition"],
+          magicBonus: 2,
+        },
+      },
+    });
+    expect(itemRes.statusCode).toBe(200);
+    expect(JSON.parse(itemRes.json().result.content[0].text).item.name).toBe("Rifle Arcano");
+
+    const invRes = await mcpCall("tools/call", {
+      name: "add_inventory_item",
+      arguments: {
+        characterId: createdPayload.character.id,
+        item: {
+          name: "Bomba de Fogo",
+          quantity: 10,
+          category: "bomb",
+          rollFormula: "3d6 + @int.mod",
+        },
+      },
+    });
+    expect(invRes.statusCode).toBe(200);
+
+    const curRes = await mcpCall("tools/call", {
+      name: "update_currency",
+      arguments: { characterId: createdPayload.character.id, currency: { gp: 500, pp: 2 } },
+    });
+    expect(curRes.statusCode).toBe(200);
+    expect(JSON.parse(curRes.json().result.content[0].text).currency.gp).toBe(500);
+
+    const resCall = await mcpCall("tools/call", {
+      name: "add_resource",
+      arguments: {
+        characterId: createdPayload.character.id,
+        resource: {
+          name: "Orbe de Sangue",
+          current: 3,
+          maxFormula: "3",
+          resetOn: "long_rest",
+          dawnRollFormula: "1d3",
+        },
+      },
+    });
+    expect(resCall.statusCode).toBe(200);
+
+    const petRes = await mcpCall("tools/call", {
+      name: "add_companion",
+      arguments: {
+        characterId: createdPayload.character.id,
+        companion: { name: "Filo", kind: "Montaria", status: "active" },
+      },
+    });
+    expect(petRes.statusCode).toBe(200);
+
+    const noteRes = await mcpCall("tools/call", {
+      name: "add_note",
+      arguments: {
+        characterId: createdPayload.character.id,
+        note: { title: "Guia de Combate", category: "combat", content: "Abrir com furtividade." },
+      },
+    });
+    expect(noteRes.statusCode).toBe(200);
+
     // 5. Revoke API key -> MCP must reject with 401
     const revokeRes = await app.inject({
       method: "DELETE",

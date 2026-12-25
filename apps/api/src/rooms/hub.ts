@@ -1,11 +1,14 @@
 import {
   type BaseCharacter,
+  type ClassDefinition,
   DND5E_BASE_RULESET,
   type Effect,
   type RollResult,
+  STARTER_CLASS_CATALOG,
   STARTER_NPC_TEMPLATES,
   advanceCombatTurn,
   applyAssistedDamage,
+  collectCharacterActions,
   collectCharacterEffects,
   computeEffectiveCharacter,
   createInitialCombatState,
@@ -17,9 +20,13 @@ import {
   rollD20,
   rollSavingThrow,
   rollSkillCheck,
+  rollSpellAttack,
+  rollSpellDamageOrHeal,
+  rollToolCheck,
   sortCombatEntries,
   tickEffectsDuration,
 } from "@vellum/core";
+import type { ClassDatabaseStore } from "../classes/store.js";
 import {
   type ClientMessage,
   type ParticipantRole,
@@ -60,7 +67,22 @@ function makeEventId(): string {
 export class RoomHub {
   private connectionsByRoom = new Map<string, Map<string, ActiveConnection>>();
 
-  constructor(private readonly store: RoomStore) {}
+  constructor(
+    private readonly store: RoomStore,
+    private readonly classesDb?: ClassDatabaseStore,
+  ) {}
+
+  private getEffectiveClassCatalog(room: {
+    classCatalog: Record<string, ClassDefinition>;
+  }): Record<string, ClassDefinition> {
+    const merged: Record<string, ClassDefinition> = { ...STARTER_CLASS_CATALOG };
+    if (this.classesDb) {
+      for (const cls of this.classesDb.list()) {
+        merged[cls.id] = cls;
+      }
+    }
+    return { ...merged, ...room.classCatalog };
+  }
 
   private getRoomMap(code: string): Map<string, ActiveConnection> {
     const key = code.toUpperCase();
@@ -137,7 +159,7 @@ export class RoomHub {
         name: room.name,
         characters: room.characters,
         npcIds: room.npcIds,
-        classCatalog: room.classCatalog,
+        classCatalog: this.getEffectiveClassCatalog(room),
         combat: room.combat,
         feed: visibleFeed,
       },
@@ -296,9 +318,10 @@ export class RoomHub {
           return;
         }
         const npcSet = new Set(room.npcIds);
+        const mergedCatalog = this.getEffectiveClassCatalog(room);
         const entries = Object.values(room.characters).map((char) => {
           const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
-            classCatalog: room.classCatalog,
+            classCatalog: mergedCatalog,
           });
           const initRoll = rollD20({
             label: "Iniciativa",
@@ -567,7 +590,7 @@ export class RoomHub {
         const target = room.characters[msg.characterId];
         if (!target) return;
         const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, target, {
-          classCatalog: room.classCatalog,
+          classCatalog: this.getEffectiveClassCatalog(room),
         });
         const applied = applyAssistedDamage(eff, msg.amount, msg.damageType);
         target.hp.current = applied.nextHp.current;
@@ -598,14 +621,15 @@ export class RoomHub {
 
       case "roll_request": {
         const roomRuleset = room.ruleset ?? DND5E_BASE_RULESET;
+        const mergedCatalog = this.getEffectiveClassCatalog(room);
         const hidden = Boolean(msg.hidden && conn.role === "gm");
         const character = msg.characterId ? room.characters[msg.characterId] : undefined;
         const effective = character
           ? computeEffectiveCharacter(roomRuleset, character, {
-              classCatalog: room.classCatalog,
+              classCatalog: mergedCatalog,
             })
           : undefined;
-        const allEffects = character ? collectCharacterEffects(character, room.classCatalog) : [];
+        const allEffects = character ? collectCharacterEffects(character, mergedCatalog) : [];
 
         let title = "Rolagem";
         let subtitle: string | undefined;
@@ -618,7 +642,8 @@ export class RoomHub {
             return;
           }
           const evaluated = evaluateFormula(expr, { context: effective?.variables });
-          title = hidden ? "Rolagem Oculta" : "Rolagem Livre";
+          title = msg.title?.trim() || (hidden ? "Rolagem Oculta" : "Rolagem Livre");
+          subtitle = msg.subtitle?.trim() || undefined;
           result = {
             total: Math.floor(evaluated.total),
             expression: evaluated.expression,
@@ -648,7 +673,7 @@ export class RoomHub {
           }
 
           if (msg.kind === "action_attack") {
-            const action = character.actions?.find((a) => a.id === msg.targetId);
+            const action = collectCharacterActions(character).find((a) => a.id === msg.targetId);
             if (!action) {
               this.send(conn.socket, { type: "error", message: "Ação não encontrada." });
               return;
@@ -656,11 +681,11 @@ export class RoomHub {
             title = action.name;
             subtitle = "Ataque";
             result = rollActionAttack(effective, character, action, {
-              classCatalog: room.classCatalog,
+              classCatalog: mergedCatalog,
               situational: msg.situational,
             });
           } else if (msg.kind === "action_damage") {
-            const action = character.actions?.find((a) => a.id === msg.targetId);
+            const action = collectCharacterActions(character).find((a) => a.id === msg.targetId);
             if (!action) {
               this.send(conn.socket, { type: "error", message: "Ação não encontrada." });
               return;
@@ -668,8 +693,55 @@ export class RoomHub {
             title = action.name;
             subtitle = `Dano (${action.damageType ?? "físico"})`;
             result = rollActionDamage(effective, character, action, {
-              classCatalog: room.classCatalog,
+              classCatalog: mergedCatalog,
               isCritical: msg.isCritical,
+              situational: msg.situational,
+            });
+          } else if (msg.kind === "spell_attack") {
+            const spell = (character.spells ?? []).find((s) => s.id === msg.targetId);
+            if (!spell) {
+              this.send(conn.socket, { type: "error", message: "Magia não encontrada." });
+              return;
+            }
+            title = msg.title?.trim() || spell.name;
+            subtitle = msg.subtitle?.trim() || "Ataque Mágico";
+            result = rollSpellAttack(effective, spell, {
+              castLevel: msg.castLevel ?? spell.level,
+              useProficiency: msg.useProficiency,
+              effects: allEffects,
+              situational: msg.situational,
+            });
+          } else if (msg.kind === "spell_damage") {
+            const spell = (character.spells ?? []).find((s) => s.id === msg.targetId);
+            if (!spell) {
+              this.send(conn.socket, { type: "error", message: "Magia não encontrada." });
+              return;
+            }
+            title = msg.title?.trim() || spell.name;
+            subtitle =
+              msg.subtitle?.trim() ||
+              (spell.actionKind === "heal"
+                ? "Cura Mágica"
+                : `Dano (${spell.damageType ?? "mágico"})`);
+            result = rollSpellDamageOrHeal(effective, spell, {
+              castLevel: msg.castLevel ?? spell.level,
+              isCritical: msg.isCritical,
+              addProficiencyToDamage: msg.addProficiencyToDamage,
+              effects: allEffects,
+              situational: msg.situational,
+            });
+          } else if (msg.kind === "tool") {
+            const tool = (character.proficiencies?.tools ?? []).find((t) => t.id === msg.targetId);
+            if (!tool) {
+              this.send(conn.socket, { type: "error", message: "Ferramenta não encontrada." });
+              return;
+            }
+            title = msg.title?.trim() || tool.name;
+            subtitle =
+              msg.subtitle?.trim() ||
+              `Ferramenta (${(msg.attributeOverride ?? tool.defaultAttribute).toUpperCase()})`;
+            result = rollToolCheck(effective, allEffects, tool, {
+              attributeOverride: msg.attributeOverride,
               situational: msg.situational,
             });
           } else if (msg.kind === "skill") {

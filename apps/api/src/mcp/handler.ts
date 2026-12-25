@@ -3,17 +3,40 @@ import {
   type ArmorSpec,
   type BaseCharacter,
   CORE_VERSION,
+  type CharacterNote,
+  type ClassDefinition,
+  type CompanionEntry,
+  type CurrencyWallet,
   DND5E_BASE_RULESET,
   type Effect,
   type EquipmentItem,
+  type InventoryItem,
+  type ResourceState,
   STARTER_CLASS_CATALOG,
+  applyRaceToCharacter,
+  catalogFeatToCharacterFeat,
   catalogItemToEquipment,
+  catalogSpellToCharacterSpell,
   computeEffectiveCharacter,
   evaluateFormula,
   toggleEquipItem,
 } from "@vellum/core";
 import type { AccountStore, PublicUser } from "../auth/store.js";
+import type { CampaignStore } from "../campaigns/store.js";
+import type { ClassDatabaseStore } from "../classes/store.js";
+import type { FeatDatabaseStore } from "../feats/store.js";
 import type { ItemDatabaseStore } from "../items/store.js";
+import type { RaceDatabaseStore } from "../races/store.js";
+import type { SpellDatabaseStore } from "../spells/store.js";
+
+export interface McpStores {
+  itemsDb?: ItemDatabaseStore;
+  spellsDb?: SpellDatabaseStore;
+  featsDb?: FeatDatabaseStore;
+  racesDb?: RaceDatabaseStore;
+  classesDb?: ClassDatabaseStore;
+  campaigns?: CampaignStore;
+}
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -77,6 +100,10 @@ const MCP_TOOLS = [
         hpMax: { type: "number" },
         baseSpeed: { type: "number" },
         baseAcFormula: { type: "string" },
+        campaignId: { type: "string" },
+        xp: { type: "number" },
+        avatarUrl: { type: "string" },
+        proficiencies: { type: "object" },
       },
       required: ["name"],
     },
@@ -194,15 +221,262 @@ const MCP_TOOLS = [
   {
     name: "equip_catalog_item",
     description:
-      "Adiciona um item/armadura da Database Geral a uma ficha (com opção de já equipar, respeitando 1 armadura + 1 escudo).",
+      "Adiciona um item/armadura/arma/acessório da Database Geral a uma ficha (com opção de já equipar e sintonizar).",
     inputSchema: {
       type: "object",
       properties: {
         characterId: { type: "string" },
         catalogItemId: { type: "string" },
         equip: { type: "boolean" },
+        attune: { type: "boolean" },
       },
       required: ["characterId", "catalogItemId"],
+    },
+  },
+  {
+    name: "create_catalog_item",
+    description:
+      "Cria qualquer item (arma, armadura, escudo, acessório mágico com efeito/sintonização ou item de aventura) na Database Geral compartilhada.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        category: { type: "string", enum: ["weapon", "armor", "shield", "accessory", "gear"] },
+        rarity: { type: "string", enum: ["common", "uncommon", "rare", "very_rare", "legendary"] },
+        accessorySlot: { type: "string" },
+        requiresAttunement: { type: "boolean" },
+        tags: { type: "array", items: { type: "string" } },
+        description: { type: "string" },
+        imageUrl: { type: "string" },
+        weightKg: { type: "number" },
+        costGp: { type: "number" },
+        armor: { type: "object" },
+        weapon: { type: "object" },
+        effect: { type: "object" },
+      },
+      required: ["name", "category"],
+    },
+  },
+  {
+    name: "list_catalog_spells",
+    description: "Lista magias da Database Geral (padrão D&D 5e + customizadas).",
+    inputSchema: {
+      type: "object",
+      properties: { level: { type: "number" }, query: { type: "string" } },
+    },
+  },
+  {
+    name: "create_catalog_spell",
+    description: "Cria uma nova magia (ex.: Magia de Sangue, Poção, Homebrew) na Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        level: { type: "number" },
+        school: { type: "string" },
+        castingTime: { type: "string" },
+        range: { type: "string" },
+        duration: { type: "string" },
+        concentration: { type: "boolean" },
+        ritual: { type: "boolean" },
+        components: { type: "array", items: { type: "string" } },
+        actionKind: { type: "string", enum: ["attack", "save", "heal", "buff", "utility"] },
+        damageFormula: { type: "string" },
+        damageType: { type: "string" },
+        healFormula: { type: "string" },
+        saveAttribute: { type: "string" },
+        higherLevelFormula: { type: "string" },
+        cantripScaling: { type: "boolean" },
+        effect: { type: "object" },
+        tags: { type: "array", items: { type: "string" } },
+        description: { type: "string" },
+      },
+      required: ["name", "level", "school"],
+    },
+  },
+  {
+    name: "add_spell_to_character",
+    description: "Adiciona uma magia da Database Geral ao grimório de uma ficha.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        characterId: { type: "string" },
+        catalogSpellId: { type: "string" },
+        prepared: { type: "boolean" },
+      },
+      required: ["characterId", "catalogSpellId"],
+    },
+  },
+  {
+    name: "list_catalog_feats",
+    description: "Lista talentos da Database Geral.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } } },
+  },
+  {
+    name: "create_catalog_feat",
+    description: "Cria um novo talento na Database Geral compartilhada.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        category: { type: "string" },
+        prerequisite: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+        description: { type: "string" },
+        effect: { type: "object" },
+        grantedSpellIds: { type: "array", items: { type: "string" } },
+        grantedSaveProficiencies: { type: "array", items: { type: "string" } },
+        grantedResource: { type: "object" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "add_feat_to_character",
+    description:
+      "Adiciona um talento da Database Geral a uma ficha (com suporte a escolhas de atributo/magias e concessão automática de magias e recursos).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        characterId: { type: "string" },
+        catalogFeatId: { type: "string" },
+        selectedAbility: { type: "string" },
+        selectedSpellIds: { type: "array", items: { type: "string" } },
+      },
+      required: ["characterId", "catalogFeatId"],
+    },
+  },
+  {
+    name: "list_catalog_races",
+    description: "Lista raças/espécies da Database Geral.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } } },
+  },
+  {
+    name: "create_catalog_race",
+    description: "Cria uma nova raça/espécie homebrew na Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        size: { type: "string" },
+        baseSpeed: { type: "number" },
+        abilityBonuses: { type: "object" },
+        languages: { type: "array", items: { type: "string" } },
+        senses: { type: "array", items: { type: "string" } },
+        traits: { type: "array", items: { type: "object" } },
+        description: { type: "string" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "set_character_race",
+    description: "Aplica uma raça da Database Geral em uma ficha.",
+    inputSchema: {
+      type: "object",
+      properties: { characterId: { type: "string" }, catalogRaceId: { type: "string" } },
+      required: ["characterId", "catalogRaceId"],
+    },
+  },
+  {
+    name: "list_catalog_classes",
+    description: "Lista classes (12 D&D 5e + homebrew) da Database Geral.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } } },
+  },
+  {
+    name: "create_catalog_class",
+    description:
+      "Cria uma nova classe homebrew (ex.: Alquimista, Artífice, Cozinheiro, Hemoalquimista) na Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        description: { type: "string" },
+        hitDie: { type: "number" },
+        savingThrowProficiencies: { type: "array", items: { type: "string" } },
+        armorProficiencies: { type: "array", items: { type: "string" } },
+        weaponProficiencies: { type: "array", items: { type: "string" } },
+        subclassLevel: { type: "number" },
+        subclasses: { type: "array", items: { type: "object" } },
+        spellcasting: { type: "object" },
+        resources: { type: "array", items: { type: "object" } },
+        features: { type: "array", items: { type: "object" } },
+      },
+      required: ["name", "hitDie"],
+    },
+  },
+  {
+    name: "list_campaigns",
+    description: "Lista as campanhas da conta autenticada.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "create_campaign",
+    description: "Cria uma nova campanha (como Mestre).",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string" }, description: { type: "string" } },
+      required: ["name"],
+    },
+  },
+  {
+    name: "patch_campaign",
+    description:
+      "Altera regras da campanha (ex.: sintonização, XP, adicionar perícias extras como Sedução, tipos de dano como sangue).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "string" },
+        patch: { type: "object" },
+      },
+      required: ["campaignId", "patch"],
+    },
+  },
+  {
+    name: "add_inventory_item",
+    description:
+      "Adiciona um item à mochila/estoque da ficha (bombas, poções, munições, ingredientes, com quantidade e fórmula opcional).",
+    inputSchema: {
+      type: "object",
+      properties: { characterId: { type: "string" }, item: { type: "object" } },
+      required: ["characterId", "item"],
+    },
+  },
+  {
+    name: "update_currency",
+    description: "Atualiza a carteira de moedas (cp, sp, ep, gp, pp) de uma ficha.",
+    inputSchema: {
+      type: "object",
+      properties: { characterId: { type: "string" }, currency: { type: "object" } },
+      required: ["characterId", "currency"],
+    },
+  },
+  {
+    name: "add_resource",
+    description:
+      "Adiciona um recurso, carga de item (com dawnRollFormula opcional) ou contador (isCounter) à ficha.",
+    inputSchema: {
+      type: "object",
+      properties: { characterId: { type: "string" }, resource: { type: "object" } },
+      required: ["characterId", "resource"],
+    },
+  },
+  {
+    name: "add_companion",
+    description: "Adiciona um pet, familiar ou montaria à ficha.",
+    inputSchema: {
+      type: "object",
+      properties: { characterId: { type: "string" }, companion: { type: "object" } },
+      required: ["characterId", "companion"],
+    },
+  },
+  {
+    name: "add_note",
+    description: "Adiciona uma nota, guia de combate, receita ou texto de lore/legado à ficha.",
+    inputSchema: {
+      type: "object",
+      properties: { characterId: { type: "string" }, note: { type: "object" } },
+      required: ["characterId", "note"],
     },
   },
 ];
@@ -218,9 +492,19 @@ export function handleMcpRequest(
   accounts: AccountStore,
   user: PublicUser,
   body: JsonRpcRequest,
-  itemsDb?: ItemDatabaseStore,
+  storesOrItems?: ItemDatabaseStore | McpStores,
 ): JsonRpcResponse | null {
+  const stores: McpStores =
+    storesOrItems && "list" in storesOrItems ? { itemsDb: storesOrItems } : (storesOrItems ?? {});
+  const { itemsDb, spellsDb, featsDb, racesDb, classesDb, campaigns } = stores;
   const id = body.id ?? null;
+
+  const mergedClassCatalog: Record<string, ClassDefinition> = { ...STARTER_CLASS_CATALOG };
+  if (classesDb) {
+    for (const cls of classesDb.list()) {
+      mergedClassCatalog[cls.id] = cls;
+    }
+  }
 
   if (body.method === "notifications/initialized") {
     return null;
@@ -273,7 +557,7 @@ export function handleMcpRequest(
       case "list_characters": {
         const list = accounts.listCharacters(user.id).map((char) => {
           const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
-            classCatalog: STARTER_CLASS_CATALOG,
+            classCatalog: mergedClassCatalog,
           });
           return {
             id: char.id,
@@ -298,7 +582,7 @@ export function handleMcpRequest(
           };
         }
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
-          classCatalog: STARTER_CLASS_CATALOG,
+          classCatalog: mergedClassCatalog,
         });
         return { jsonrpc: "2.0", id, result: toolResult({ base: char, effective }) };
       }
@@ -334,11 +618,18 @@ export function handleMcpRequest(
           baseSpeed: typeof args.baseSpeed === "number" ? args.baseSpeed : created.baseSpeed,
           baseAcFormula:
             typeof args.baseAcFormula === "string" ? args.baseAcFormula : created.baseAcFormula,
+          campaignId: typeof args.campaignId === "string" ? args.campaignId : created.campaignId,
+          xp: typeof args.xp === "number" ? args.xp : created.xp,
+          avatarUrl: typeof args.avatarUrl === "string" ? args.avatarUrl : created.avatarUrl,
+          proficiencies:
+            args.proficiencies && typeof args.proficiencies === "object"
+              ? (args.proficiencies as BaseCharacter["proficiencies"])
+              : created.proficiencies,
         };
 
         // Validate through @vellum/core before persisting
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, patched, {
-          classCatalog: STARTER_CLASS_CATALOG,
+          classCatalog: mergedClassCatalog,
         });
         const saved = accounts.updateCharacter(user.id, created.id, patched) ?? patched;
         return { jsonrpc: "2.0", id, result: toolResult({ character: saved, effective }) };
@@ -365,7 +656,7 @@ export function handleMcpRequest(
           hp: patch.hp ? { ...existing.hp, ...patch.hp } : existing.hp,
         };
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, merged, {
-          classCatalog: STARTER_CLASS_CATALOG,
+          classCatalog: mergedClassCatalog,
         });
         const saved = accounts.updateCharacter(user.id, existing.id, merged);
         return { jsonrpc: "2.0", id, result: toolResult({ character: saved, effective }) };
@@ -408,7 +699,7 @@ export function handleMcpRequest(
           activeEffects: [effect, ...existing.activeEffects],
         };
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
-          classCatalog: STARTER_CLASS_CATALOG,
+          classCatalog: mergedClassCatalog,
         });
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ effect, effective }) };
@@ -468,7 +759,7 @@ export function handleMcpRequest(
           equipment: [item, ...(existing.equipment ?? [])],
         };
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
-          classCatalog: STARTER_CLASS_CATALOG,
+          classCatalog: mergedClassCatalog,
         });
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ item, effective }) };
@@ -480,7 +771,7 @@ export function handleMcpRequest(
         const char = charId ? accounts.getCharacter(user.id, charId) : null;
         const eff = char
           ? computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
-              classCatalog: STARTER_CLASS_CATALOG,
+              classCatalog: mergedClassCatalog,
             })
           : undefined;
         const rolled = evaluateFormula(expr, { context: eff?.variables });
@@ -555,17 +846,503 @@ export function handleMcpRequest(
             result: toolResult({ error: "Ficha ou item do catálogo não encontrado." }, true),
           };
         }
-        const newInstance = catalogItemToEquipment(catalogItem, { equipped: false });
+        const newInstance = catalogItemToEquipment(catalogItem, {
+          equipped: false,
+          attuned: Boolean(args.attune),
+        });
         let nextEquip = [newInstance, ...(existing.equipment ?? [])];
         if (args.equip !== false) {
           nextEquip = toggleEquipItem(nextEquip, newInstance.id);
         }
         const updated: BaseCharacter = { ...existing, equipment: nextEquip };
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
-          classCatalog: STARTER_CLASS_CATALOG,
+          classCatalog: mergedClassCatalog,
         });
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ item: newInstance, effective }) };
+      }
+
+      case "create_catalog_item": {
+        if (!itemsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de itens indisponível." }, true),
+          };
+        }
+        const item = itemsDb.create(user.username, {
+          name: String(args.name ?? "Item Customizado"),
+          category: (args.category as never) ?? "gear",
+          rarity: args.rarity as never,
+          accessorySlot: args.accessorySlot as never,
+          requiresAttunement: Boolean(args.requiresAttunement),
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          description: typeof args.description === "string" ? args.description : undefined,
+          imageUrl: typeof args.imageUrl === "string" ? args.imageUrl : undefined,
+          weightKg: typeof args.weightKg === "number" ? args.weightKg : undefined,
+          costGp: typeof args.costGp === "number" ? args.costGp : undefined,
+          armor: args.armor as never,
+          weapon: args.weapon as never,
+          effect: args.effect as never,
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ item }) };
+      }
+
+      case "list_catalog_spells": {
+        if (!spellsDb) return { jsonrpc: "2.0", id, result: toolResult({ spells: [] }) };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({
+            spells: spellsDb.list({
+              level: typeof args.level === "number" ? args.level : undefined,
+              query: typeof args.query === "string" ? args.query : undefined,
+            }),
+          }),
+        };
+      }
+
+      case "create_catalog_spell": {
+        if (!spellsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de magias indisponível." }, true),
+          };
+        }
+        const spell = spellsDb.create(user.username, {
+          name: String(args.name ?? "Magia Customizada"),
+          level: Number(args.level ?? 1),
+          school: (args.school as never) ?? "evocation",
+          castingTime: String(args.castingTime ?? "1 ação"),
+          range: String(args.range ?? "18 m"),
+          duration: String(args.duration ?? "Instantânea"),
+          concentration: Boolean(args.concentration),
+          ritual: Boolean(args.ritual),
+          components: Array.isArray(args.components) ? (args.components as never) : ["V", "S"],
+          actionKind: (args.actionKind as never) ?? "attack",
+          damageFormula: typeof args.damageFormula === "string" ? args.damageFormula : undefined,
+          damageType: typeof args.damageType === "string" ? args.damageType : undefined,
+          healFormula: typeof args.healFormula === "string" ? args.healFormula : undefined,
+          saveAttribute: typeof args.saveAttribute === "string" ? args.saveAttribute : undefined,
+          higherLevelFormula:
+            typeof args.higherLevelFormula === "string" ? args.higherLevelFormula : undefined,
+          cantripScaling:
+            typeof args.cantripScaling === "boolean" ? args.cantripScaling : undefined,
+          effect: args.effect as never,
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          description: typeof args.description === "string" ? args.description : undefined,
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ spell }) };
+      }
+
+      case "add_spell_to_character": {
+        if (!spellsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de magias indisponível." }, true),
+          };
+        }
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        const catalogSpell = spellsDb
+          .list()
+          .find((s) => s.id === String(args.catalogSpellId ?? ""));
+        if (!existing || !catalogSpell) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou magia não encontrada." }, true),
+          };
+        }
+        const charSpell = catalogSpellToCharacterSpell(catalogSpell, {
+          prepared: args.prepared !== false,
+        });
+        const updated: BaseCharacter = {
+          ...existing,
+          spells: [charSpell, ...(existing.spells ?? [])],
+        };
+        accounts.updateCharacter(user.id, existing.id, updated);
+        return { jsonrpc: "2.0", id, result: toolResult({ spell: charSpell }) };
+      }
+
+      case "list_catalog_feats": {
+        if (!featsDb) return { jsonrpc: "2.0", id, result: toolResult({ feats: [] }) };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({
+            feats: featsDb.list({ query: typeof args.query === "string" ? args.query : undefined }),
+          }),
+        };
+      }
+
+      case "create_catalog_feat": {
+        if (!featsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de talentos indisponível." }, true),
+          };
+        }
+        const feat = featsDb.create(user.username, {
+          name: String(args.name ?? "Talento Customizado"),
+          category: (args.category as never) ?? "custom",
+          prerequisite: typeof args.prerequisite === "string" ? args.prerequisite : undefined,
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          description: typeof args.description === "string" ? args.description : undefined,
+          effect: args.effect as never,
+          grantedSpellIds: Array.isArray(args.grantedSpellIds)
+            ? (args.grantedSpellIds as string[])
+            : undefined,
+          grantedSaveProficiencies: Array.isArray(args.grantedSaveProficiencies)
+            ? (args.grantedSaveProficiencies as string[])
+            : undefined,
+          grantedResource: args.grantedResource as never,
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ feat }) };
+      }
+
+      case "add_feat_to_character": {
+        if (!featsDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de talentos indisponível." }, true),
+          };
+        }
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        const catalogFeat = featsDb.list().find((f) => f.id === String(args.catalogFeatId ?? ""));
+        if (!existing || !catalogFeat) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou talento não encontrado." }, true),
+          };
+        }
+        const selectedAbility =
+          typeof args.selectedAbility === "string" ? args.selectedAbility : undefined;
+        const charFeat = catalogFeatToCharacterFeat(catalogFeat, {
+          enabled: true,
+          selectedAbility,
+          selectedSpellIds: Array.isArray(args.selectedSpellIds)
+            ? (args.selectedSpellIds as string[])
+            : undefined,
+        });
+
+        let nextSpells = existing.spells ?? [];
+        let nextSpellcasting = existing.spellcasting;
+        let nextResources = existing.resources;
+
+        if (charFeat.grantedSpellIds && charFeat.grantedSpellIds.length > 0 && spellsDb) {
+          if (!nextSpellcasting) {
+            nextSpellcasting = { ability: selectedAbility ?? "cha", slots: [] };
+          }
+          const allCatalogSpells = spellsDb.list();
+          for (const spellId of charFeat.grantedSpellIds) {
+            if (nextSpells.some((s) => s.catalogSpellId === spellId)) continue;
+            const match = allCatalogSpells.find((s) => s.id === spellId);
+            if (match) {
+              const charSpell = catalogSpellToCharacterSpell(match, { prepared: true });
+              charSpell.alwaysPrepared = true;
+              nextSpells = [charSpell, ...nextSpells];
+            }
+          }
+        }
+
+        if (charFeat.grantedResource) {
+          const resDef = charFeat.grantedResource;
+          if (!nextResources.some((r) => r.id === resDef.id)) {
+            nextResources = [
+              ...nextResources,
+              {
+                id: resDef.id,
+                name: resDef.name,
+                current: Number.parseInt(resDef.maxFormula, 10) || 1,
+                maxFormula: resDef.maxFormula,
+                resetOn: resDef.resetOn,
+              },
+            ];
+          }
+        }
+
+        const updated: BaseCharacter = {
+          ...existing,
+          feats: [charFeat, ...(existing.feats ?? [])],
+          spells: nextSpells,
+          spellcasting: nextSpellcasting,
+          resources: nextResources,
+        };
+        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
+          classCatalog: mergedClassCatalog,
+        });
+        accounts.updateCharacter(user.id, existing.id, updated);
+        return { jsonrpc: "2.0", id, result: toolResult({ feat: charFeat, effective }) };
+      }
+
+      case "list_catalog_races": {
+        if (!racesDb) return { jsonrpc: "2.0", id, result: toolResult({ races: [] }) };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({
+            races: racesDb.list({ query: typeof args.query === "string" ? args.query : undefined }),
+          }),
+        };
+      }
+
+      case "create_catalog_race": {
+        if (!racesDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de raças indisponível." }, true),
+          };
+        }
+        const race = racesDb.create(user.username, {
+          name: String(args.name ?? "Raça Customizada"),
+          size: (args.size as never) ?? "medium",
+          baseSpeed: typeof args.baseSpeed === "number" ? args.baseSpeed : 9,
+          abilityBonuses: args.abilityBonuses as never,
+          languages: Array.isArray(args.languages) ? (args.languages as string[]) : ["Comum"],
+          senses: Array.isArray(args.senses) ? (args.senses as string[]) : undefined,
+          traits: Array.isArray(args.traits) ? (args.traits as never) : [],
+          description: typeof args.description === "string" ? args.description : undefined,
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ race }) };
+      }
+
+      case "set_character_race": {
+        if (!racesDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de raças indisponível." }, true),
+          };
+        }
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        const catalogRace = racesDb.list().find((r) => r.id === String(args.catalogRaceId ?? ""));
+        if (!existing || !catalogRace) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou raça não encontrada." }, true),
+          };
+        }
+        const updated = applyRaceToCharacter(existing, catalogRace);
+        accounts.updateCharacter(user.id, existing.id, updated);
+        return { jsonrpc: "2.0", id, result: toolResult({ character: updated }) };
+      }
+
+      case "list_catalog_classes": {
+        if (!classesDb) return { jsonrpc: "2.0", id, result: toolResult({ classes: [] }) };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({
+            classes: classesDb.list({
+              query: typeof args.query === "string" ? args.query : undefined,
+            }),
+          }),
+        };
+      }
+
+      case "create_catalog_class": {
+        if (!classesDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de classes indisponível." }, true),
+          };
+        }
+        const classDef = classesDb.create(user.username, {
+          name: String(args.name ?? "Classe Customizada"),
+          description: typeof args.description === "string" ? args.description : undefined,
+          hitDie: Number(args.hitDie ?? 8),
+          savingThrowProficiencies: Array.isArray(args.savingThrowProficiencies)
+            ? (args.savingThrowProficiencies as string[])
+            : [],
+          armorProficiencies: args.armorProficiencies as never,
+          weaponProficiencies: args.weaponProficiencies as never,
+          subclassLevel: typeof args.subclassLevel === "number" ? args.subclassLevel : 3,
+          subclasses: args.subclasses as never,
+          spellcasting: args.spellcasting as never,
+          resources: args.resources as never,
+          features: Array.isArray(args.features) ? (args.features as never) : [],
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ classDef }) };
+      }
+
+      case "list_campaigns": {
+        if (!campaigns) return { jsonrpc: "2.0", id, result: toolResult({ campaigns: [] }) };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ campaigns: campaigns.listForUser(user.id) }),
+        };
+      }
+
+      case "create_campaign": {
+        if (!campaigns) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Store de campanhas indisponível." }, true),
+          };
+        }
+        const campaign = campaigns.create(user, {
+          name: String(args.name ?? "Nova Campanha"),
+          description: typeof args.description === "string" ? args.description : undefined,
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ campaign }) };
+      }
+
+      case "patch_campaign": {
+        if (!campaigns) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Store de campanhas indisponível." }, true),
+          };
+        }
+        const res = campaigns.patch(
+          String(args.campaignId ?? ""),
+          user.id,
+          (args.patch as never) ?? {},
+        );
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ campaign: res.campaign }) };
+      }
+
+      case "add_inventory_item": {
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        if (!existing || !args.item || typeof args.item !== "object") {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou item inválido." }, true),
+          };
+        }
+        const raw = args.item as Partial<InventoryItem>;
+        const item: InventoryItem = {
+          id: raw.id ?? `inv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          name: String(raw.name ?? "Item"),
+          quantity: Number(raw.quantity ?? 1),
+          unit: raw.unit,
+          category: raw.category ?? "misc",
+          description: raw.description,
+          weightKg: raw.weightKg,
+          tags: raw.tags,
+          rollFormula: raw.rollFormula,
+          damageType: raw.damageType,
+        };
+        const updated: BaseCharacter = {
+          ...existing,
+          inventory: [item, ...(existing.inventory ?? [])],
+        };
+        accounts.updateCharacter(user.id, existing.id, updated);
+        return { jsonrpc: "2.0", id, result: toolResult({ item }) };
+      }
+
+      case "update_currency": {
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        if (!existing || !args.currency || typeof args.currency !== "object") {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou moedas inválidas." }, true),
+          };
+        }
+        const cur = args.currency as Partial<CurrencyWallet>;
+        const prev = existing.currency ?? { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
+        const nextCurrency: CurrencyWallet = {
+          cp: cur.cp ?? prev.cp,
+          sp: cur.sp ?? prev.sp,
+          ep: cur.ep ?? prev.ep,
+          gp: cur.gp ?? prev.gp,
+          pp: cur.pp ?? prev.pp,
+        };
+        accounts.updateCharacter(user.id, existing.id, { ...existing, currency: nextCurrency });
+        return { jsonrpc: "2.0", id, result: toolResult({ currency: nextCurrency }) };
+      }
+
+      case "add_resource": {
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        if (!existing || !args.resource || typeof args.resource !== "object") {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou recurso inválido." }, true),
+          };
+        }
+        const raw = args.resource as Partial<ResourceState>;
+        const resource: ResourceState = {
+          id: raw.id ?? `res-${Date.now().toString(36)}`,
+          name: String(raw.name ?? "Recurso"),
+          current: Number(raw.current ?? 1),
+          maxFormula: String(raw.maxFormula ?? "1"),
+          resetOn: raw.resetOn ?? "long_rest",
+          dawnRollFormula: raw.dawnRollFormula,
+          description: raw.description,
+          isCounter: raw.isCounter,
+        };
+        accounts.updateCharacter(user.id, existing.id, {
+          ...existing,
+          resources: [...existing.resources, resource],
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ resource }) };
+      }
+
+      case "add_companion": {
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        if (!existing || !args.companion || typeof args.companion !== "object") {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou companheiro inválido." }, true),
+          };
+        }
+        const raw = args.companion as Partial<CompanionEntry>;
+        const companion: CompanionEntry = {
+          id: raw.id ?? `pet-${Date.now().toString(36)}`,
+          name: String(raw.name ?? "Companheiro"),
+          kind: String(raw.kind ?? "Pet"),
+          status: raw.status ?? "active",
+          hpCurrent: raw.hpCurrent,
+          hpMax: raw.hpMax,
+          ac: raw.ac,
+          notes: raw.notes,
+        };
+        accounts.updateCharacter(user.id, existing.id, {
+          ...existing,
+          companions: [companion, ...(existing.companions ?? [])],
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ companion }) };
+      }
+
+      case "add_note": {
+        const existing = accounts.getCharacter(user.id, String(args.characterId ?? ""));
+        if (!existing || !args.note || typeof args.note !== "object") {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha ou nota inválida." }, true),
+          };
+        }
+        const raw = args.note as Partial<CharacterNote>;
+        const note: CharacterNote = {
+          id: raw.id ?? `note-${Date.now().toString(36)}`,
+          title: String(raw.title ?? "Nota"),
+          category: raw.category ?? "general",
+          content: String(raw.content ?? ""),
+        };
+        accounts.updateCharacter(user.id, existing.id, {
+          ...existing,
+          notes: [note, ...(existing.notes ?? [])],
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ note }) };
       }
 
       default:

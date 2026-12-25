@@ -1,3 +1,11 @@
+<p align="center">
+  <img src="./apps/web/public/og-image.png" alt="Vellum — Tabletop RPG Engine" width="100%" />
+</p>
+
+<p align="center">
+  <img src="./apps/web/public/logo-full.svg" alt="Vellum" height="72" />
+</p>
+
 # Vellum
 
 Sistema de RPG de mesa personalizado, modular e leve — projetado do zero para suportar **regras de negócio complexas**, **alta personalização de mecânicas** e **salas em tempo real (sem call)**, com foco em performance e excelente usabilidade tanto no desktop quanto no **mobile**.
@@ -64,3 +72,4 @@ vellum/
 * [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Detalhamento da arquitetura (`core` / `api` / `web`), pipeline de buffs, salas em tempo real e estratégia mobile.
 * [docs/DOMAIN.md](./docs/DOMAIN.md) — Modelo de domínio extensível (base D&D 5e) e formato das fórmulas.
 * [docs/WIREFRAMES.md](./docs/WIREFRAMES.md) — Wireframes iniciais Mobile-First e Desktop.
+* [docs/BRAND.md](./docs/BRAND.md) — Identidade visual, paleta, tipografia e guia de ícones.

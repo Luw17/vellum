@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { extname, join, resolve, sep } from "node:path";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { type BaseCharacter, CORE_VERSION } from "@vellum/core";
@@ -5,17 +7,26 @@ import Fastify, { type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AccountStore, type PublicUser } from "./auth/store.js";
 import { CampaignStore } from "./campaigns/store.js";
+import { ClassDatabaseStore } from "./classes/store.js";
+import { FeatDatabaseStore } from "./feats/store.js";
 import { ItemDatabaseStore } from "./items/store.js";
 import { handleMcpRequest } from "./mcp/handler.js";
+import { RaceDatabaseStore } from "./races/store.js";
 import { RoomHub } from "./rooms/hub.js";
 import type { ParticipantRole } from "./rooms/protocol.js";
 import { RoomStore } from "./rooms/store.js";
+import { SpellDatabaseStore } from "./spells/store.js";
 
 export interface BuildServerOptions {
   persistPath?: string | null;
   accountsPersistPath?: string | null;
   itemsPersistPath?: string | null;
+  spellsPersistPath?: string | null;
+  featsPersistPath?: string | null;
+  racesPersistPath?: string | null;
+  classesPersistPath?: string | null;
   campaignsPersistPath?: string | null;
+  webDistDir?: string | null;
   logger?: boolean;
 }
 
@@ -111,6 +122,35 @@ const armorSpecSchema = z.object({
   magicBonus: z.number().int().min(-5).max(10).optional(),
 });
 
+const weaponSpecSchema = z.object({
+  weaponCategory: z.enum(["simple_melee", "simple_ranged", "martial_melee", "martial_ranged"]),
+  damageFormula: z.string().trim().min(1).max(30),
+  versatileDamageFormula: z.string().trim().min(1).max(30).optional(),
+  damageType: z.string().trim().min(1).max(30),
+  properties: z
+    .array(
+      z.enum([
+        "finesse",
+        "light",
+        "heavy",
+        "two_handed",
+        "versatile",
+        "reach",
+        "thrown",
+        "ammunition",
+        "loading",
+      ]),
+    )
+    .default([]),
+  range: z.string().trim().max(30).optional(),
+  magicBonus: z.number().int().min(-5).max(10).optional(),
+  extraDamageFormula: z.string().trim().max(30).optional(),
+  extraDamageType: z.string().trim().max(30).optional(),
+  abilityOverride: z.string().trim().max(20).optional(),
+  proficient: z.boolean().optional(),
+  criticalThreshold: z.number().int().min(15).max(20).optional(),
+});
+
 const createCatalogItemSchema = z.object({
   name: z.string().trim().min(1).max(80),
   category: z.enum(["weapon", "armor", "shield", "accessory", "gear"]).default("armor"),
@@ -125,7 +165,141 @@ const createCatalogItemSchema = z.object({
   weightKg: z.number().min(0).max(1000).optional(),
   costGp: z.number().min(0).max(1_000_000).optional(),
   armor: armorSpecSchema.optional(),
+  weapon: weaponSpecSchema.optional(),
   effect: z.record(z.unknown()).optional(),
+});
+
+const createCatalogSpellSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  level: z.number().int().min(0).max(9),
+  school: z.enum([
+    "abjuration",
+    "conjuration",
+    "divination",
+    "enchantment",
+    "evocation",
+    "illusion",
+    "necromancy",
+    "transmutation",
+  ]),
+  castingTime: z.string().trim().min(1).max(40).default("1 ação"),
+  range: z.string().trim().min(1).max(40).default("18 m"),
+  duration: z.string().trim().min(1).max(60).default("Instantânea"),
+  concentration: z.boolean().default(false),
+  ritual: z.boolean().default(false),
+  components: z.array(z.enum(["V", "S", "M"])).default(["V", "S"]),
+  materialDescription: z.string().max(200).optional(),
+  actionKind: z.enum(["attack", "save", "heal", "buff", "utility"]).default("attack"),
+  useProficiencyOnAttack: z.boolean().optional(),
+  addProficiencyToDamage: z.boolean().optional(),
+  damageFormula: z.string().max(40).optional(),
+  damageType: z.string().max(30).optional(),
+  healFormula: z.string().max(40).optional(),
+  saveAttribute: z.string().max(20).optional(),
+  saveSuccessEffect: z.string().max(120).optional(),
+  higherLevelFormula: z.string().max(40).optional(),
+  higherLevelDescription: z.string().max(240).optional(),
+  cantripScaling: z.boolean().optional(),
+  effect: z.record(z.unknown()).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  description: z.string().max(600).optional(),
+});
+
+const createCatalogFeatSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  category: z.enum(["combat", "magic", "defense", "utility", "custom"]).default("custom"),
+  prerequisite: z.string().max(120).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  description: z.string().max(600).optional(),
+  effect: z.record(z.unknown()).optional(),
+  grantedSpellIds: z.array(z.string().min(1)).max(10).optional(),
+  grantedSaveProficiencies: z.array(z.string().min(1)).max(6).optional(),
+  grantedResource: z
+    .object({
+      id: z.string().min(1),
+      name: z.string().min(1),
+      maxFormula: z.string().min(1),
+      resetOn: z.enum(["short_rest", "long_rest", "turn", "manual"]),
+    })
+    .optional(),
+});
+
+const createCatalogRaceSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  size: z.enum(["tiny", "small", "medium", "large"]).default("medium"),
+  baseSpeed: z.number().min(1.5).max(30).default(9),
+  abilityBonuses: z.record(z.number().int().min(-4).max(6)).optional(),
+  languages: z.array(z.string().trim().min(1).max(40)).max(10).default(["Comum"]),
+  senses: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+  armorProficiencies: z.array(z.enum(["light", "medium", "heavy", "shield"])).optional(),
+  weaponProficiencies: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+  skillProficiencies: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  grantedSpellIds: z.array(z.string().min(1)).max(10).optional(),
+  traits: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1).max(80),
+        description: z.string().max(400).optional(),
+        enabled: z.boolean().optional(),
+        effect: z.record(z.unknown()).optional(),
+      }),
+    )
+    .default([]),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  description: z.string().max(600).optional(),
+});
+
+const createCatalogClassSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(600).optional(),
+  hitDie: z.number().int().min(4).max(20).default(8),
+  primaryAbility: z.string().max(40).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  savingThrowProficiencies: z.array(z.string().min(1).max(20)).max(6).default([]),
+  armorProficiencies: z.array(z.enum(["light", "medium", "heavy", "shield"])).optional(),
+  weaponProficiencies: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+  subclassLevel: z.number().int().min(1).max(20).optional(),
+  subclasses: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1).max(80),
+        description: z.string().max(300).optional(),
+      }),
+    )
+    .optional(),
+  spellcasting: z
+    .object({
+      ability: z.string().min(1).max(20),
+      progression: z.enum(["full", "half", "third", "pact"]),
+      minLevel: z.number().int().min(1).max(20).optional(),
+    })
+    .optional(),
+  resources: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1).max(60),
+        minLevel: z.number().int().min(1).max(20),
+        maxFormula: z.string().min(1).max(60),
+        resetOn: z.enum(["short_rest", "long_rest", "turn", "manual"]),
+        subclassId: z.string().optional(),
+      }),
+    )
+    .optional(),
+  features: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1).max(80),
+        description: z.string().max(400).optional(),
+        minLevel: z.number().int().min(1).max(20),
+        subclassId: z.string().optional(),
+        effect: z.record(z.unknown()).optional(),
+      }),
+    )
+    .default([]),
 });
 
 function extractAuthToken(request: FastifyRequest): string | undefined {
@@ -144,32 +318,43 @@ export function buildServer(options: BuildServerOptions = {}) {
     logger: options.logger ?? true,
   });
 
+  const dataDir = process.env.VELLUM_DATA_DIR?.trim() || "data";
+  const defaultPath = (file: string) => (options.persistPath === null ? null : join(dataDir, file));
+
   const store = new RoomStore(
-    options.persistPath === undefined ? "data/rooms.json" : options.persistPath,
+    options.persistPath === undefined ? join(dataDir, "rooms.json") : options.persistPath,
   );
   const accounts = new AccountStore(
     options.accountsPersistPath === undefined
-      ? options.persistPath === null
-        ? null
-        : "data/accounts.json"
+      ? defaultPath("accounts.json")
       : options.accountsPersistPath,
   );
   const itemsDb = new ItemDatabaseStore(
-    options.itemsPersistPath === undefined
-      ? options.persistPath === null
-        ? null
-        : "data/items.json"
-      : options.itemsPersistPath,
+    options.itemsPersistPath === undefined ? defaultPath("items.json") : options.itemsPersistPath,
+  );
+  const spellsDb = new SpellDatabaseStore(
+    options.spellsPersistPath === undefined
+      ? defaultPath("spells.json")
+      : options.spellsPersistPath,
+  );
+  const featsDb = new FeatDatabaseStore(
+    options.featsPersistPath === undefined ? defaultPath("feats.json") : options.featsPersistPath,
+  );
+  const racesDb = new RaceDatabaseStore(
+    options.racesPersistPath === undefined ? defaultPath("races.json") : options.racesPersistPath,
+  );
+  const classesDb = new ClassDatabaseStore(
+    options.classesPersistPath === undefined
+      ? defaultPath("classes.json")
+      : options.classesPersistPath,
   );
   const campaigns = new CampaignStore(
     store,
     options.campaignsPersistPath === undefined
-      ? options.persistPath === null
-        ? null
-        : "data/campaigns.json"
+      ? defaultPath("campaigns.json")
       : options.campaignsPersistPath,
   );
-  const hub = new RoomHub(store);
+  const hub = new RoomHub(store, classesDb);
 
   const requireAuth = (request: FastifyRequest): PublicUser | null => {
     return accounts.getUserByToken(extractAuthToken(request));
@@ -335,7 +520,14 @@ export function buildServer(options: BuildServerOptions = {}) {
         method: body.method,
         params: body.params,
       },
-      itemsDb,
+      {
+        itemsDb,
+        spellsDb,
+        featsDb,
+        racesDb,
+        classesDb,
+        campaigns,
+      },
     );
     if (response === null) {
       return reply.status(202).send();
@@ -469,6 +661,150 @@ export function buildServer(options: BuildServerOptions = {}) {
     return reply.status(204).send();
   });
 
+  // --- Global Shared Spells Database ---
+  app.get("/api/spells", async (request) => {
+    const query = request.query as { level?: string; school?: string; q?: string };
+    const parsedLevel =
+      query.level !== undefined && query.level !== ""
+        ? Number.parseInt(query.level, 10)
+        : undefined;
+    return {
+      spells: spellsDb.list({
+        level: parsedLevel !== undefined && !Number.isNaN(parsedLevel) ? parsedLevel : undefined,
+        school: query.school,
+        query: query.q,
+      }),
+    };
+  });
+
+  app.post("/api/spells", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Faça login para criar magias." });
+    const parsed = createCatalogSpellSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Dados da magia inválidos." });
+    }
+    const created = spellsDb.create(user.username, {
+      ...parsed.data,
+      effect: parsed.data.effect as never,
+    });
+    return reply.status(201).send({ spell: created });
+  });
+
+  app.delete("/api/spells/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const res = spellsDb.delete(id, user.username);
+    if (res === "not_found") return reply.status(404).send({ error: "Magia não encontrada." });
+    if (res === "forbidden") {
+      return reply.status(403).send({ error: "Sem permissão para remover esta magia." });
+    }
+    return reply.status(204).send();
+  });
+
+  // --- Global Shared Feats Database ---
+  app.get("/api/feats", async (request) => {
+    const query = request.query as { category?: string; q?: string };
+    return {
+      feats: featsDb.list({ category: query.category, query: query.q }),
+    };
+  });
+
+  app.post("/api/feats", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Faça login para criar talentos." });
+    const parsed = createCatalogFeatSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Dados do talento inválidos." });
+    }
+    const created = featsDb.create(user.username, {
+      ...parsed.data,
+      effect: parsed.data.effect as never,
+    });
+    return reply.status(201).send({ feat: created });
+  });
+
+  app.delete("/api/feats/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const res = featsDb.delete(id, user.username);
+    if (res === "not_found") return reply.status(404).send({ error: "Talento não encontrado." });
+    if (res === "forbidden") {
+      return reply.status(403).send({ error: "Sem permissão para remover este talento." });
+    }
+    return reply.status(204).send();
+  });
+
+  // --- Global Shared Races Database ---
+  app.get("/api/races", async (request) => {
+    const query = request.query as { q?: string };
+    return {
+      races: racesDb.list({ query: query.q }),
+    };
+  });
+
+  app.post("/api/races", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Faça login para criar raças." });
+    const parsed = createCatalogRaceSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Dados da raça inválidos." });
+    }
+    const created = racesDb.create(user.username, {
+      ...parsed.data,
+      traits: parsed.data.traits as never,
+    });
+    return reply.status(201).send({ race: created });
+  });
+
+  app.delete("/api/races/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const res = racesDb.delete(id, user.username);
+    if (res === "not_found") return reply.status(404).send({ error: "Raça não encontrada." });
+    if (res === "forbidden") {
+      return reply.status(403).send({ error: "Sem permissão para remover esta raça." });
+    }
+    return reply.status(204).send();
+  });
+
+  // --- Global Shared Classes Database ---
+  app.get("/api/classes", async (request) => {
+    const query = request.query as { q?: string };
+    return {
+      classes: classesDb.list({ query: query.q }),
+    };
+  });
+
+  app.post("/api/classes", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Faça login para criar classes." });
+    const parsed = createCatalogClassSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Dados da classe inválidos." });
+    }
+    const created = classesDb.create(user.username, {
+      ...parsed.data,
+      features: parsed.data.features as never,
+    });
+    return reply.status(201).send({ classDef: created });
+  });
+
+  app.delete("/api/classes/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const res = classesDb.delete(id, user.username);
+    if (res === "not_found") return reply.status(404).send({ error: "Classe não encontrada." });
+    if (res === "forbidden") {
+      return reply.status(403).send({ error: "Sem permissão para remover esta classe." });
+    }
+    return reply.status(204).send();
+  });
+
   // --- Rooms HTTP & WebSockets ---
   app.post("/api/rooms", async (request, reply) => {
     const parsed = createRoomBodySchema.safeParse(request.body ?? {});
@@ -514,6 +850,59 @@ export function buildServer(options: BuildServerOptions = {}) {
       hub.join(code, socket, { clientId, name, role });
     });
   });
+
+  // --- Production Static Frontend Serving (SPA + PWA assets) ---
+  const configuredWebDir =
+    options.webDistDir !== undefined ? options.webDistDir : (process.env.WEB_DIST_DIR ?? null);
+  const webDistRoot = configuredWebDir ? resolve(configuredWebDir) : null;
+
+  if (webDistRoot && existsSync(join(webDistRoot, "index.html"))) {
+    const MIME_TYPES: Record<string, string> = {
+      ".html": "text/html; charset=utf-8",
+      ".js": "application/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".svg": "image/svg+xml",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".webp": "image/webp",
+      ".ico": "image/x-icon",
+      ".json": "application/json; charset=utf-8",
+      ".webmanifest": "application/manifest+json; charset=utf-8",
+      ".woff2": "font/woff2",
+    };
+
+    const indexHtml = readFileSync(join(webDistRoot, "index.html"));
+
+    app.setNotFoundHandler((request, reply) => {
+      const reqPath = request.url.split("?")[0] ?? "/";
+      if (
+        request.method !== "GET" ||
+        reqPath.startsWith("/api/") ||
+        reqPath.startsWith("/ws/") ||
+        reqPath === "/mcp"
+      ) {
+        return reply.status(404).send({ error: "Rota não encontrada." });
+      }
+
+      const relPath = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
+      const candidate = resolve(webDistRoot, relPath);
+      if (
+        (candidate === webDistRoot || candidate.startsWith(`${webDistRoot}${sep}`)) &&
+        existsSync(candidate) &&
+        statSync(candidate).isFile()
+      ) {
+        const ext = extname(candidate).toLowerCase();
+        const mime = MIME_TYPES[ext] ?? "application/octet-stream";
+        if (relPath.startsWith("assets/")) {
+          reply.header("Cache-Control", "public, max-age=31536000, immutable");
+        }
+        return reply.type(mime).send(readFileSync(candidate));
+      }
+
+      return reply.type("text/html; charset=utf-8").send(indexHtml);
+    });
+  }
 
   return app;
 }

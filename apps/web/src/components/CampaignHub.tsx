@@ -9,6 +9,7 @@ interface CampaignHubProps {
   campaigns: Campaign[];
   loading: boolean;
   onSelectCampaign: (campaignId: string) => void;
+  onOpenCampaignSettings: (campaignId: string) => void;
   onCreateCampaign: (input: { name: string; description?: string }) => Promise<Campaign>;
   onJoinCampaign: (code: string) => Promise<Campaign>;
   onLogout: () => Promise<void>;
@@ -19,6 +20,7 @@ export function CampaignHub({
   campaigns,
   loading,
   onSelectCampaign,
+  onOpenCampaignSettings,
   onCreateCampaign,
   onJoinCampaign,
   onLogout,
@@ -171,13 +173,22 @@ export function CampaignHub({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => onSelectCampaign(camp.id)}
-                        className="w-full rounded-xl bg-amber-500 py-2 text-xs font-bold text-stone-950 transition hover:bg-amber-400"
-                      >
-                        Abrir Campanha →
-                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectCampaign(camp.id)}
+                          className="flex-1 rounded-xl bg-amber-500 py-2 text-xs font-bold text-stone-950 transition hover:bg-amber-400"
+                        >
+                          Abrir Ficha →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenCampaignSettings(camp.id)}
+                          className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-semibold text-stone-200 transition hover:border-amber-500/40 hover:text-amber-200"
+                        >
+                          Configurações
+                        </button>
+                      </div>
                     </article>
                   );
                 })}

@@ -2,22 +2,46 @@ import {
   type ActionDefinition,
   type AdvantageMode,
   type BaseCharacter,
+  type CatalogRace,
+  type CharacterFeat,
+  type CharacterNote,
+  type CharacterProficiencies,
+  type CharacterSpell,
   type ClassDefinition,
+  type CompanionEntry,
+  type CurrencyWallet,
   DND5E_BASE_RULESET,
   type Effect,
   type EquipmentItem,
+  type InventoryItem,
   type ProficiencyLevel,
+  type ResourceState,
   type RollResult,
   STARTER_CLASS_CATALOG,
+  type SpellcastingConfig,
+  type ToolProficiencyEntry,
+  applyRaceToCharacter,
+  applyRestToResources,
+  catalogSpellToCharacterSpell,
+  collectCharacterActions,
   collectCharacterEffects,
   computeEffectiveCharacter,
+  consumeSpellSlot,
   createDemoCharacter,
   evaluateFormula,
+  fixedHitDieGain,
+  restoreSpellSlotsOnRest,
   rollActionAttack,
   rollActionDamage,
   rollD20,
+  rollHitDieValue,
   rollSavingThrow,
   rollSkillCheck,
+  rollSpellAttack,
+  rollSpellDamageOrHeal,
+  rollToolCheck,
+  syncCharacterWithClasses,
+  syncHpLevelGains,
   toggleAttuneItem,
   toggleEquipItem,
 } from "@vellum/core";
@@ -27,12 +51,19 @@ import { ArmorCatalogSection } from "./components/ArmorCatalogSection.js";
 import { BuffsPanel } from "./components/BuffsPanel.js";
 import { CampaignHub } from "./components/CampaignHub.js";
 import { CampaignSettingsPanel } from "./components/CampaignSettingsPanel.js";
+import { ClassesPanel } from "./components/ClassesPanel.js";
 import { CombatPanel } from "./components/CombatPanel.js";
+import { FeatsPanel } from "./components/FeatsPanel.js";
 import { GmPanel } from "./components/GmPanel.js";
+import { HpManagerModal } from "./components/HpManagerModal.js";
 import { InitiativeBanner } from "./components/InitiativeBanner.js";
+import { InventoryPanel } from "./components/InventoryPanel.js";
 import { LandingHome } from "./components/LandingHome.js";
+import { ProficienciesPanel } from "./components/ProficienciesPanel.js";
+import { RacesPanel } from "./components/RacesPanel.js";
 import { RollFeedPanel } from "./components/RollFeedPanel.js";
 import { SheetPanel } from "./components/SheetPanel.js";
+import { SpellsPanel } from "./components/SpellsPanel.js";
 import { StatusHeader } from "./components/StatusHeader.js";
 import {
   CrownIcon,
@@ -44,8 +75,12 @@ import {
 } from "./components/VellumIcons.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useCampaigns } from "./hooks/useCampaigns.js";
+import { useClassCatalog } from "./hooks/useClassCatalog.js";
+import { useFeatCatalog } from "./hooks/useFeatCatalog.js";
 import { useItemCatalog } from "./hooks/useItemCatalog.js";
+import { useRaceCatalog } from "./hooks/useRaceCatalog.js";
 import { useRoomSocket } from "./hooks/useRoomSocket.js";
+import { useSpellCatalog } from "./hooks/useSpellCatalog.js";
 import type { MainTab, RollFeedEntry } from "./types.js";
 import { hapticCritical, hapticTap, hapticTurn } from "./utils/haptics.js";
 
@@ -63,14 +98,22 @@ export function App() {
   const auth = useAuth();
   const campaigns = useCampaigns(auth.token);
   const itemCatalog = useItemCatalog(auth.token);
+  const spellCatalog = useSpellCatalog(auth.token);
+  const featCatalog = useFeatCatalog(auth.token);
+  const raceCatalog = useRaceCatalog(auth.token);
+  const classCatalog = useClassCatalog(auth.token);
 
   const [activeTab, setActiveTab] = useState<MainTab>("sheet");
+  const [sheetSubTab, setSheetSubTab] = useState<
+    "core" | "classes" | "race" | "feats" | "proficiencies"
+  >("core");
+  const [equipSubTab, setEquipSubTab] = useState<"gear" | "bag" | "companions" | "notes">("gear");
+  const [campaignSettingsOpen, setCampaignSettingsOpen] = useState(false);
+  const [hpModalOpen, setHpModalOpen] = useState(false);
   const [feedDrawerOpen, setFeedDrawerOpen] = useState(false);
 
   // Quick onboarding form when logged in with 0 characters in the active campaign
   const [firstCharName, setFirstCharName] = useState("");
-  const [firstCharClass, setFirstCharClass] = useState("fighter");
-  const [firstCharTemplate, setFirstCharTemplate] = useState<"blank" | "demo">("blank");
 
   const activeCampaign = campaigns.activeCampaign;
   const myCampaignMember = activeCampaign?.members.find((m) => m.userId === auth.user?.id);
@@ -160,8 +203,17 @@ export function App() {
 
   const isGmInSession = room.isConnected ? room.session?.role === "gm" : isCampaignGm;
   const activeRuleset = activeCampaign?.ruleset ?? DND5E_BASE_RULESET;
-  const effectiveCatalog =
-    activeCampaign?.classCatalog ?? room.roomClassCatalog ?? STARTER_CLASS_CATALOG;
+  const effectiveCatalog = useMemo(() => {
+    const merged: Record<string, ClassDefinition> = {
+      ...STARTER_CLASS_CATALOG,
+      ...(room.roomClassCatalog ?? {}),
+      ...(activeCampaign?.classCatalog ?? {}),
+    };
+    for (const cls of classCatalog.classes) {
+      merged[cls.id] = cls;
+    }
+    return merged;
+  }, [room.roomClassCatalog, activeCampaign?.classCatalog, classCatalog.classes]);
   const showXp = activeCampaign?.settings.useXp ?? true;
 
   const activeTurnActorId = room.combat.active
@@ -180,6 +232,58 @@ export function App() {
       if (activeTab === "gm") setActiveTab("combat");
     }
   }, [isGmInSession, activeTab]);
+
+  // Auto-refresh global items/spells catalogs if empty when opening their tabs
+  useEffect(() => {
+    if (activeTab === "equipment" && itemCatalog.items.length === 0 && !itemCatalog.loading) {
+      void itemCatalog.refresh();
+    }
+    if (activeTab === "spells" && spellCatalog.spells.length === 0 && !spellCatalog.loading) {
+      void spellCatalog.refresh();
+    }
+    if (
+      activeTab === "sheet" &&
+      sheetSubTab === "feats" &&
+      featCatalog.feats.length === 0 &&
+      !featCatalog.loading
+    ) {
+      void featCatalog.refresh();
+    }
+    if (
+      activeTab === "sheet" &&
+      sheetSubTab === "race" &&
+      raceCatalog.races.length === 0 &&
+      !raceCatalog.loading
+    ) {
+      void raceCatalog.refresh();
+    }
+    if (
+      activeTab === "sheet" &&
+      sheetSubTab === "classes" &&
+      classCatalog.classes.length === 0 &&
+      !classCatalog.loading
+    ) {
+      void classCatalog.refresh();
+    }
+  }, [
+    activeTab,
+    sheetSubTab,
+    itemCatalog.items.length,
+    itemCatalog.loading,
+    itemCatalog.refresh,
+    spellCatalog.spells.length,
+    spellCatalog.loading,
+    spellCatalog.refresh,
+    featCatalog.feats.length,
+    featCatalog.loading,
+    featCatalog.refresh,
+    raceCatalog.races.length,
+    raceCatalog.loading,
+    raceCatalog.refresh,
+    classCatalog.classes.length,
+    classCatalog.loading,
+    classCatalog.refresh,
+  ]);
 
   // Close feed drawer with Escape key
   useEffect(() => {
@@ -204,6 +308,8 @@ export function App() {
     () => collectCharacterEffects(character, effectiveCatalog),
     [character, effectiveCatalog],
   );
+
+  const combatActions = useMemo(() => collectCharacterActions(character), [character]);
 
   const activeBuffCount = character.activeEffects.filter((e) => e.enabled).length;
 
@@ -237,18 +343,28 @@ export function App() {
 
   const handleAdjustHp = (delta: number) => {
     if (!activeCampaignChar) return;
-    const nextCurrent = Math.max(
-      0,
-      Math.min(effective.hp.max, activeCampaignChar.hp.current + delta),
-    );
+    let nextTemp = activeCampaignChar.hp.temp;
+    let nextCurrent = activeCampaignChar.hp.current;
+    if (delta < 0) {
+      const dmg = Math.abs(delta);
+      const absorbed = Math.min(nextTemp, dmg);
+      nextTemp -= absorbed;
+      nextCurrent = Math.max(0, nextCurrent - (dmg - absorbed));
+    } else {
+      nextCurrent = Math.min(effective.hp.max, nextCurrent + delta);
+    }
     const nextChar = {
       ...activeCampaignChar,
-      hp: { ...activeCampaignChar.hp, current: nextCurrent },
+      hp: { ...activeCampaignChar.hp, current: nextCurrent, temp: nextTemp },
     };
     auth.saveCharacterDebounced(nextChar);
     if (room.isConnected) {
-      room.sendHpDelta(activeCampaignChar.id, nextCurrent, activeCampaignChar.hp.temp);
+      room.sendHpDelta(activeCampaignChar.id, nextCurrent, nextTemp);
     }
+  };
+
+  const handleUpdateHpConfig = (nextHp: BaseCharacter["hp"]) => {
+    updateCharacterAndSync((prev) => ({ ...prev, hp: nextHp }));
   };
 
   const handleAdjustTempHp = (value: number) => {
@@ -266,19 +382,34 @@ export function App() {
   };
 
   const handleRest = (type: "short_rest" | "long_rest") => {
+    const restResult = applyRestToResources(
+      character.resources,
+      effective.resources,
+      type,
+      effective.variables,
+    );
     updateCharacterAndSync((prev) => ({
       ...prev,
       hp: type === "long_rest" ? { ...prev.hp, current: effective.hp.max } : prev.hp,
-      resources: prev.resources.map((res) => {
-        const shouldReset =
-          type === "long_rest"
-            ? res.resetOn === "short_rest" || res.resetOn === "long_rest"
-            : res.resetOn === "short_rest";
-        if (!shouldReset) return res;
-        const max = effective.resources[res.id]?.max ?? res.current;
-        return { ...res, current: max };
-      }),
+      spellcasting: prev.spellcasting
+        ? restoreSpellSlotsOnRest(prev.spellcasting, type)
+        : prev.spellcasting,
+      resources: restResult.resources,
     }));
+
+    if (restResult.recharged.length > 0) {
+      const summary = restResult.recharged
+        .map((r) => `${r.name}: ${r.before}→${r.after}${r.formula ? ` (${r.formula})` : ""}`)
+        .join(" • ");
+      const entry: RollFeedEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: formatNow(),
+        kind: "system",
+        senderName: character.name,
+        message: `${type === "long_rest" ? "Descanso Longo" : "Descanso Curto"}: ${summary}`,
+      };
+      setFeed((prev) => [entry, ...prev.slice(0, 49)]);
+    }
   };
 
   const handleToggleResourcePip = (resourceId: string, nextCurrent: number) => {
@@ -287,6 +418,125 @@ export function App() {
       resources: prev.resources.map((res) =>
         res.id === resourceId ? { ...res, current: nextCurrent } : res,
       ),
+    }));
+  };
+
+  const handleAddResource = (resource: ResourceState) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      resources: [...prev.resources, resource],
+    }));
+  };
+
+  const handleRemoveResource = (resourceId: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      resources: prev.resources.filter((r) => r.id !== resourceId),
+    }));
+  };
+
+  // Inventory, Currency, Companions & Notes handlers
+  const handleUpdateCurrency = (next: CurrencyWallet) => {
+    updateCharacterAndSync((prev) => ({ ...prev, currency: next }));
+  };
+
+  const handleAddInventoryItem = (item: InventoryItem) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      inventory: [item, ...(prev.inventory ?? [])],
+    }));
+  };
+
+  const handleAdjustInventoryQty = (itemId: string, delta: number) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      inventory: (prev.inventory ?? []).map((i) =>
+        i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity + delta) } : i,
+      ),
+    }));
+  };
+
+  const handleRemoveInventoryItem = (itemId: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      inventory: (prev.inventory ?? []).filter((i) => i.id !== itemId),
+    }));
+  };
+
+  const handleUseInventoryItemRoll = (item: InventoryItem) => {
+    if (!item.rollFormula || item.quantity <= 0) return;
+    handleAdjustInventoryQty(item.id, -1);
+    hapticTap();
+    const subtitle = item.damageType ? `Item (${item.damageType})` : "Consumível";
+    if (room.isConnected) {
+      room.sendRollRequest({
+        characterId: character.id,
+        kind: "formula",
+        expression: item.rollFormula,
+        title: item.name,
+        subtitle,
+        hidden: isGmInSession && hiddenRollMode,
+      });
+      return;
+    }
+    const evaluated = evaluateFormula(item.rollFormula, { context: effective.variables });
+    pushLocalRoll(
+      item.name,
+      {
+        total: Math.floor(evaluated.total),
+        expression: evaluated.expression,
+        tags: ["consumable", item.category],
+        dice: evaluated.dice,
+        steps: [
+          {
+            source: "inventory",
+            label: evaluated.resolvedExpression,
+            phase: "base",
+            formula: evaluated.expression,
+            value: evaluated.total,
+            applied: true,
+            dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
+          },
+        ],
+        isCritical: false,
+        isFumble: false,
+      },
+      subtitle,
+    );
+  };
+
+  const handleAddCompanion = (comp: CompanionEntry) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      companions: [comp, ...(prev.companions ?? [])],
+    }));
+  };
+
+  const handleUpdateCompanionStatus = (id: string, status: CompanionEntry["status"]) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      companions: (prev.companions ?? []).map((c) => (c.id === id ? { ...c, status } : c)),
+    }));
+  };
+
+  const handleRemoveCompanion = (id: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      companions: (prev.companions ?? []).filter((c) => c.id !== id),
+    }));
+  };
+
+  const handleUpsertNote = (note: CharacterNote) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      notes: [note, ...(prev.notes ?? []).filter((n) => n.id !== note.id)],
+    }));
+  };
+
+  const handleRemoveNote = (id: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      notes: (prev.notes ?? []).filter((n) => n.id !== id),
     }));
   };
 
@@ -310,27 +560,130 @@ export function App() {
       const updated = prev.classes
         .map((c) => (c.classId === classId ? { ...c, level: c.level + delta } : c))
         .filter((c) => c.level > 0);
-      return updated.length > 0 ? { ...prev, classes: updated } : prev;
+      if (updated.length === 0) {
+        return {
+          ...prev,
+          classes: [],
+          hp: {
+            ...prev.hp,
+            current: 0,
+            maxBase: 0,
+            levelGains: [],
+          },
+        };
+      }
+
+      const mode = prev.hp.mode ?? "manual";
+      const hitDie = effectiveCatalog[classId]?.hitDie ?? 8;
+      const conMod = effective.attributes.con?.mod ?? 0;
+
+      if (mode === "fixed" || mode === "rolled") {
+        const nextGains = syncHpLevelGains(updated, prev.hp.levelGains, effectiveCatalog, {
+          rollNewLevels: mode === "rolled",
+        });
+        const hpGain =
+          delta > 0
+            ? Math.max(
+                1,
+                (mode === "rolled"
+                  ? (nextGains[nextGains.length - 1]?.roll ?? rollHitDieValue(hitDie))
+                  : fixedHitDieGain(hitDie)) + conMod,
+              )
+            : 0;
+        return syncCharacterWithClasses(
+          {
+            ...prev,
+            classes: updated,
+            hp: {
+              ...prev.hp,
+              levelGains: nextGains,
+              current: Math.max(0, prev.hp.current + hpGain),
+            },
+          },
+          effectiveCatalog,
+        );
+      }
+
+      // Manual mode: also bump maxBase by fixed average when leveling up so players aren't stuck
+      const manualDelta = delta > 0 ? Math.max(1, fixedHitDieGain(hitDie) + conMod) : 0;
+      return syncCharacterWithClasses(
+        {
+          ...prev,
+          classes: updated,
+          hp: {
+            ...prev.hp,
+            maxBase: Math.max(1, prev.hp.maxBase + manualDelta),
+            current: Math.max(0, prev.hp.current + manualDelta),
+          },
+        },
+        effectiveCatalog,
+      );
     });
   };
 
   const handleAddClassToCharacter = (classId: string) => {
-    updateCharacterAndSync((prev) => ({
-      ...prev,
-      classes: [...prev.classes, { classId, level: 1 }],
-    }));
+    updateCharacterAndSync((prev) => {
+      if (prev.classes.some((c) => c.classId === classId)) return prev;
+      const isFirstClass = prev.classes.length === 0;
+      const updated = [...prev.classes, { classId, level: 1 }];
+      const mode = prev.hp.mode ?? "fixed";
+      const hitDie = effectiveCatalog[classId]?.hitDie ?? 8;
+      const conMod = effective.attributes.con?.mod ?? 0;
+
+      if (mode === "fixed" || mode === "rolled") {
+        const nextGains = syncHpLevelGains(updated, prev.hp.levelGains, effectiveCatalog, {
+          rollNewLevels: mode === "rolled",
+        });
+        const hpGain = isFirstClass
+          ? Math.max(1, hitDie + conMod)
+          : Math.max(
+              1,
+              (mode === "rolled"
+                ? (nextGains[nextGains.length - 1]?.roll ?? rollHitDieValue(hitDie))
+                : fixedHitDieGain(hitDie)) + conMod,
+            );
+        return syncCharacterWithClasses(
+          {
+            ...prev,
+            classes: updated,
+            hp: {
+              ...prev.hp,
+              levelGains: nextGains,
+              current: isFirstClass ? hpGain : prev.hp.current + hpGain,
+            },
+          },
+          effectiveCatalog,
+        );
+      }
+
+      const manualDelta = isFirstClass
+        ? Math.max(1, hitDie + conMod)
+        : Math.max(1, fixedHitDieGain(hitDie) + conMod);
+      return syncCharacterWithClasses(
+        {
+          ...prev,
+          classes: updated,
+          hp: {
+            ...prev.hp,
+            maxBase: isFirstClass ? manualDelta : Math.max(1, prev.hp.maxBase + manualDelta),
+            current: isFirstClass ? manualDelta : prev.hp.current + manualDelta,
+          },
+        },
+        effectiveCatalog,
+      );
+    });
   };
 
-  const handleCreateCustomClass = (classDef: ClassDefinition) => {
-    if (activeCampaign && canEditCampaignRules) {
-      void campaigns.patchCampaign(activeCampaign.id, { upsertClass: classDef });
-    }
-    updateCharacterAndSync((prev) => ({
-      ...prev,
-      classes: prev.classes.some((c) => c.classId === classDef.id)
-        ? prev.classes
-        : [...prev.classes, { classId: classDef.id, level: 1 }],
-    }));
+  const handleSelectSubclass = (classId: string, subclassId: string | undefined) => {
+    updateCharacterAndSync((prev) =>
+      syncCharacterWithClasses(
+        {
+          ...prev,
+          classes: prev.classes.map((c) => (c.classId === classId ? { ...c, subclassId } : c)),
+        },
+        effectiveCatalog,
+      ),
+    );
   };
 
   const handleToggleEffect = (effectId: string) => {
@@ -397,6 +750,335 @@ export function App() {
       }
       return { ...prev, equipment: next };
     });
+  };
+
+  // Race handlers
+  const handleSelectRace = (race: CatalogRace): string | null => {
+    const addedSpells: string[] = [];
+    updateCharacterAndSync((prev) => {
+      let next = applyRaceToCharacter(prev, race);
+      if (race.grantedSpellIds && race.grantedSpellIds.length > 0) {
+        let nextSpells = next.spells ?? [];
+        const nextSpellcasting = next.spellcasting ?? { ability: "cha", slots: [] };
+        for (const spellId of race.grantedSpellIds) {
+          if (nextSpells.some((s) => s.catalogSpellId === spellId)) continue;
+          const match = spellCatalog.spells.find((s) => s.id === spellId);
+          if (match) {
+            const charSpell = catalogSpellToCharacterSpell(match, { prepared: true });
+            charSpell.alwaysPrepared = true;
+            nextSpells = [charSpell, ...nextSpells];
+            addedSpells.push(match.name);
+          }
+        }
+        next = { ...next, spells: nextSpells, spellcasting: nextSpellcasting };
+      }
+      return next;
+    });
+    return addedSpells.length > 0
+      ? `Raça "${race.name}" aplicada (magias inatas: ${addedSpells.join(", ")}).`
+      : `Raça "${race.name}" aplicada à ficha.`;
+  };
+
+  const handleToggleRaceTrait = (traitId: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      raceTraits: (prev.raceTraits ?? []).map((t) =>
+        t.id === traitId ? { ...t, enabled: t.enabled === false } : t,
+      ),
+    }));
+  };
+
+  // Feat handlers (integrates with stats, HP, resources, and granted spells!)
+  const handleAddFeat = (feat: CharacterFeat): string | null => {
+    const addedSpellNames: string[] = [];
+    let addedResourceName: string | null = null;
+
+    updateCharacterAndSync((prev) => {
+      const nextFeats = [feat, ...(prev.feats ?? [])];
+      let nextSpells = prev.spells ?? [];
+      let nextSpellcasting = prev.spellcasting;
+      let nextResources = prev.resources;
+
+      if (feat.grantedSpellIds && feat.grantedSpellIds.length > 0) {
+        if (!nextSpellcasting) {
+          nextSpellcasting = { ability: "cha", slots: [] };
+        }
+        for (const spellId of feat.grantedSpellIds) {
+          const alreadyHas = nextSpells.some((s) => s.catalogSpellId === spellId);
+          if (alreadyHas) continue;
+          const catalogMatch = spellCatalog.spells.find((s) => s.id === spellId);
+          if (catalogMatch) {
+            const charSpell = catalogSpellToCharacterSpell(catalogMatch, { prepared: true });
+            charSpell.alwaysPrepared = true;
+            nextSpells = [charSpell, ...nextSpells];
+            addedSpellNames.push(catalogMatch.name);
+          }
+        }
+      }
+
+      if (feat.grantedResource) {
+        const resDef = feat.grantedResource;
+        if (!nextResources.some((r) => r.id === resDef.id)) {
+          const initialMax = Number.parseInt(resDef.maxFormula, 10) || 1;
+          nextResources = [
+            ...nextResources,
+            {
+              id: resDef.id,
+              name: resDef.name,
+              current: initialMax,
+              maxFormula: resDef.maxFormula,
+              resetOn: resDef.resetOn,
+            },
+          ];
+          addedResourceName = resDef.name;
+        }
+      }
+
+      return {
+        ...prev,
+        feats: nextFeats,
+        spells: nextSpells,
+        spellcasting: nextSpellcasting,
+        resources: nextResources,
+      };
+    });
+
+    const extras: string[] = [];
+    if (addedSpellNames.length > 0) {
+      extras.push(`magias adicionadas ao Grimório: ${addedSpellNames.join(", ")}`);
+    }
+    if (addedResourceName) {
+      extras.push(`recurso "${addedResourceName}" adicionado`);
+    }
+    return extras.length > 0 ? `Talento "${feat.name}" ativado (${extras.join(" • ")}).` : null;
+  };
+
+  const handleToggleFeat = (featId: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      feats: (prev.feats ?? []).map((f) => (f.id === featId ? { ...f, enabled: !f.enabled } : f)),
+    }));
+  };
+
+  const handleRemoveFeat = (featId: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      feats: (prev.feats ?? []).filter((f) => f.id !== featId),
+    }));
+  };
+
+  // Proficiencies & Tools handlers
+  const handleUpdateProficiencies = (next: CharacterProficiencies) => {
+    updateCharacterAndSync((prev) => ({ ...prev, proficiencies: next }));
+  };
+
+  const handleRollTool = (tool: ToolProficiencyEntry, attributeOverride?: string) => {
+    hapticTap();
+    const subtitle = `Ferramenta (${(attributeOverride ?? tool.defaultAttribute).toUpperCase()})`;
+    if (room.isConnected) {
+      room.sendRollRequest({
+        characterId: character.id,
+        kind: "tool",
+        targetId: tool.id,
+        attributeOverride,
+        title: tool.name,
+        subtitle,
+        hidden: isGmInSession && hiddenRollMode,
+        situational: getSituational(),
+      });
+      return;
+    }
+    const result = rollToolCheck(effective, allEffects, tool, {
+      attributeOverride,
+      situational: getSituational(),
+    });
+    pushLocalRoll(tool.name, result, subtitle);
+  };
+
+  // Spell handlers
+  const handleUpdateSpellcasting = (config: SpellcastingConfig) => {
+    updateCharacterAndSync((prev) => ({ ...prev, spellcasting: config }));
+  };
+
+  const handleAddSpell = (spell: CharacterSpell) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      spells: [spell, ...(prev.spells ?? [])],
+    }));
+  };
+
+  const handleRemoveSpell = (spellId: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      spells: (prev.spells ?? []).filter((s) => s.id !== spellId),
+      concentratingOn: prev.concentratingOn?.spellId === spellId ? undefined : prev.concentratingOn,
+    }));
+  };
+
+  const handleToggleSpellPrepared = (spellId: string) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      spells: (prev.spells ?? []).map((s) =>
+        s.id === spellId ? { ...s, prepared: !s.prepared } : s,
+      ),
+    }));
+  };
+
+  const handleUpdateSpell = (updatedSpell: CharacterSpell) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      spells: (prev.spells ?? []).map((s) => (s.id === updatedSpell.id ? updatedSpell : s)),
+    }));
+  };
+
+  const handleClearConcentration = () => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      concentratingOn: undefined,
+      activeEffects: prev.activeEffects.map((e) =>
+        e.duration.type === "concentration" ? { ...e, enabled: false } : e,
+      ),
+    }));
+  };
+
+  const handleCastSpell = (
+    spell: CharacterSpell,
+    options: {
+      castLevel: number;
+      usePact?: boolean;
+      asRitual?: boolean;
+      rollMode?: "cast" | "damage";
+    },
+  ) => {
+    hapticTap();
+    const isDamageOnly = options.rollMode === "damage";
+
+    if (!isDamageOnly) {
+      updateCharacterAndSync((prev) => {
+        const nextSpellcasting =
+          prev.spellcasting && spell.level > 0 && !options.asRitual
+            ? consumeSpellSlot(prev.spellcasting, options.castLevel, options.usePact)
+            : prev.spellcasting;
+
+        let nextEffects = prev.activeEffects;
+        if (spell.concentration) {
+          nextEffects = nextEffects.map((e) =>
+            e.duration.type === "concentration" ? { ...e, enabled: false } : e,
+          );
+        }
+        if (spell.effect) {
+          const effCopy: Effect = { ...spell.effect, enabled: true };
+          const exists = nextEffects.some((e) => e.id === effCopy.id);
+          nextEffects = exists
+            ? nextEffects.map((e) => (e.id === effCopy.id ? effCopy : e))
+            : [effCopy, ...nextEffects];
+        }
+
+        return {
+          ...prev,
+          spellcasting: nextSpellcasting,
+          concentratingOn: spell.concentration
+            ? { spellId: spell.id, spellName: spell.name }
+            : prev.concentratingOn,
+          activeEffects: nextEffects,
+        };
+      });
+    }
+
+    const castTag =
+      spell.level === 0
+        ? "Truque"
+        : options.asRitual
+          ? "Ritual"
+          : options.usePact
+            ? `Pacto ${options.castLevel}º`
+            : `${options.castLevel}º Círculo`;
+
+    if (
+      isDamageOnly ||
+      (spell.actionKind === "save" && spell.damageFormula) ||
+      spell.actionKind === "heal"
+    ) {
+      const isCrit = critDamageMode;
+      setCritDamageMode(false);
+      const subtitle =
+        spell.actionKind === "heal"
+          ? `Cura • ${castTag}`
+          : `Dano (${spell.damageType ?? "mágico"}) • ${castTag}`;
+      if (room.isConnected) {
+        room.sendRollRequest({
+          characterId: character.id,
+          kind: "spell_damage",
+          targetId: spell.id,
+          castLevel: options.castLevel,
+          addProficiencyToDamage: spell.addProficiencyToDamage,
+          isCritical: isCrit,
+          title: spell.name,
+          subtitle,
+          hidden: isGmInSession && hiddenRollMode,
+          situational: situationalFormula.trim()
+            ? { formula: situationalFormula.trim() }
+            : undefined,
+        });
+        return;
+      }
+      const result = rollSpellDamageOrHeal(effective, spell, {
+        castLevel: options.castLevel,
+        isCritical: isCrit,
+        addProficiencyToDamage: spell.addProficiencyToDamage,
+        effects: allEffects,
+        situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
+      });
+      pushLocalRoll(spell.name, result, subtitle);
+      return;
+    }
+
+    if (spell.actionKind === "attack") {
+      const subtitle = `Ataque Mágico • ${castTag}`;
+      if (room.isConnected) {
+        room.sendRollRequest({
+          characterId: character.id,
+          kind: "spell_attack",
+          targetId: spell.id,
+          castLevel: options.castLevel,
+          useProficiency: spell.useProficiencyOnAttack,
+          title: spell.name,
+          subtitle,
+          hidden: isGmInSession && hiddenRollMode,
+          situational: getSituational(),
+        });
+        return;
+      }
+      const result = rollSpellAttack(effective, spell, {
+        castLevel: options.castLevel,
+        useProficiency: spell.useProficiencyOnAttack,
+        effects: allEffects,
+        situational: getSituational(),
+      });
+      if (result.isCritical) {
+        hapticCritical();
+        setCritDamageMode(true);
+      }
+      pushLocalRoll(spell.name, result, subtitle);
+      return;
+    }
+
+    // Utility or Buff spell: log to room chat or local feed
+    const castMessage = `${character.name} conjurou ${spell.name} (${castTag})${
+      spell.concentration ? " [Concentração]" : ""
+    }${spell.effect ? " — efeito ativado na ficha." : "."}`;
+    if (room.isConnected) {
+      room.sendChatMessage(castMessage);
+      return;
+    }
+    const entry: RollFeedEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: formatNow(),
+      kind: "system",
+      senderName: character.name,
+      message: castMessage,
+    };
+    setFeed((prev) => [entry, ...prev.slice(0, 49)]);
   };
 
   // Roll handlers
@@ -596,11 +1278,89 @@ export function App() {
         user={auth.user}
         campaigns={campaigns.campaigns}
         loading={campaigns.loading}
-        onSelectCampaign={campaigns.selectCampaign}
-        onCreateCampaign={campaigns.createCampaign}
-        onJoinCampaign={campaigns.joinCampaign}
+        onSelectCampaign={(id) => {
+          setCampaignSettingsOpen(false);
+          campaigns.selectCampaign(id);
+        }}
+        onOpenCampaignSettings={(id) => {
+          campaigns.selectCampaign(id);
+          setCampaignSettingsOpen(true);
+        }}
+        onCreateCampaign={async (input) => {
+          const created = await campaigns.createCampaign(input);
+          setCampaignSettingsOpen(true);
+          return created;
+        }}
+        onJoinCampaign={async (code) => {
+          const joined = await campaigns.joinCampaign(code);
+          setCampaignSettingsOpen(false);
+          return joined;
+        }}
         onLogout={auth.logout}
       />
+    );
+  }
+
+  // Screen 4: Dedicated Campaign Settings Screen (separated from character sheet)
+  if (campaignSettingsOpen) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-stone-950 text-stone-100">
+        <header className="border-b border-stone-800 bg-stone-950/95">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCampaignSettingsOpen(false)}
+                className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-stone-950 transition hover:bg-amber-400"
+              >
+                ← Ir para a Ficha
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (room.isConnected) room.leaveRoom();
+                  setCampaignSettingsOpen(false);
+                  campaigns.exitCampaign();
+                }}
+                className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-1.5 text-xs font-semibold text-stone-300 transition hover:border-amber-500/40 hover:text-amber-200"
+              >
+                Todas as Campanhas
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="font-display text-sm font-bold text-stone-100">
+                {activeCampaign.name}
+              </span>
+              <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                {isCampaignGm ? "Mestre" : "Jogador"}
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+              Configurações da Campanha
+            </p>
+            <h1 className="font-display mt-0.5 text-2xl font-bold text-stone-50">
+              {activeCampaign.name}
+            </h1>
+            <p className="mt-1 text-xs text-stone-400">
+              Gerencie as regras da mesa, perícias extras, tipos de dano e permissões dos jogadores.
+            </p>
+          </div>
+
+          <CampaignSettingsPanel
+            campaign={activeCampaign}
+            currentUserId={auth.user.id}
+            canEditRules={canEditCampaignRules}
+            canManageMembers={isCampaignGm}
+            onPatchCampaign={campaigns.patchCampaign}
+          />
+        </main>
+      </div>
     );
   }
 
@@ -616,14 +1376,15 @@ export function App() {
       icon: <ShieldIcon className="h-4 w-4" />,
     },
     {
-      id: "buffs",
-      label: "Buffs",
-      badge: activeBuffCount,
+      id: "spells",
+      label: "Magias",
+      badge: (character.spells ?? []).length,
       icon: <SparklesIcon className="h-4 w-4" />,
     },
     {
-      id: "campaign",
-      label: "Campanha",
+      id: "buffs",
+      label: "Buffs",
+      badge: activeBuffCount,
       icon: <D20Icon className="h-4 w-4" />,
     },
     ...(isGmInSession && room.isConnected
@@ -663,6 +1424,13 @@ export function App() {
             <span className="hidden rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-semibold text-amber-300 sm:inline">
               {isCampaignGm ? "Mestre" : "Jogador"}
             </span>
+            <button
+              type="button"
+              onClick={() => setCampaignSettingsOpen(true)}
+              className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 text-[11px] font-semibold text-stone-300 transition hover:border-amber-500/40 hover:text-amber-200"
+            >
+              Configurações
+            </button>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -729,8 +1497,8 @@ export function App() {
         onEndCombat={room.gmEndCombat}
       />
 
-      {/* If user has 0 characters in this campaign AND is not on Campaign/GM tab */}
-      {!activeCampaignChar && activeTab !== "campaign" && activeTab !== "gm" ? (
+      {/* If user has 0 characters in this campaign AND is not on GM tab */}
+      {!activeCampaignChar && activeTab !== "gm" ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
           <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-6 shadow-xl">
             <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
@@ -750,8 +1518,7 @@ export function App() {
                 const created = await auth.createCharacter({
                   campaignId: activeCampaign.id,
                   name: firstCharName.trim(),
-                  template: firstCharTemplate,
-                  classId: firstCharClass,
+                  template: "blank",
                 });
                 if (room.isConnected) room.syncCharacter(created);
                 setFirstCharName("");
@@ -766,28 +1533,6 @@ export function App() {
                 required
                 className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-sm text-stone-100"
               />
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={firstCharTemplate}
-                  onChange={(e) => setFirstCharTemplate(e.target.value as "blank" | "demo")}
-                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
-                >
-                  <option value="blank">Ficha em branco (Nv 1)</option>
-                  <option value="demo">Modelo Kael (Nv 5)</option>
-                </select>
-                <select
-                  value={firstCharClass}
-                  onChange={(e) => setFirstCharClass(e.target.value)}
-                  disabled={firstCharTemplate === "demo"}
-                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200 disabled:opacity-50"
-                >
-                  {Object.values(effectiveCatalog).map((cls) => (
-                    <option key={cls.id} value={cls.id}>
-                      {cls.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
               <button
                 type="submit"
                 className="mt-1 rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-stone-950 hover:bg-amber-400"
@@ -797,10 +1542,10 @@ export function App() {
               {isCampaignGm && (
                 <button
                   type="button"
-                  onClick={() => setActiveTab("campaign")}
+                  onClick={() => setCampaignSettingsOpen(true)}
                   className="rounded-xl border border-stone-700 bg-stone-950 py-2 text-xs font-semibold text-stone-300 hover:text-amber-200"
                 >
-                  Ir para Regras da Campanha (Mestre)
+                  Configurações da Campanha (Mestre)
                 </button>
               )}
             </form>
@@ -811,6 +1556,8 @@ export function App() {
           {activeCampaignChar && (
             <StatusHeader
               effective={effective}
+              avatarUrl={character.avatarUrl}
+              raceName={character.raceName}
               xp={character.xp}
               showXp={showXp}
               classCatalog={effectiveCatalog}
@@ -819,7 +1566,11 @@ export function App() {
               lastRollTotal={lastRoll?.result?.total}
               onAdjustHp={handleAdjustHp}
               onAdjustTempHp={handleAdjustTempHp}
+              onOpenHpManager={() => setHpModalOpen(true)}
               onUpdateXp={handleUpdateXp}
+              onUpdateAvatarUrl={(nextUrl) =>
+                updateCharacterAndSync((prev) => ({ ...prev, avatarUrl: nextUrl }))
+              }
               onRest={handleRest}
               onOpenFeedDrawer={() => setFeedDrawerOpen(true)}
             />
@@ -857,28 +1608,147 @@ export function App() {
           {/* Full-width spacious workspace for the active tab */}
           <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-5 lg:pb-10">
             {activeTab === "sheet" && (
-              <SheetPanel
-                ruleset={activeRuleset}
-                base={character}
-                effective={effective}
-                showXp={showXp}
-                classCatalog={effectiveCatalog}
-                onRollAttribute={handleRollAttribute}
-                onRollSave={handleRollSave}
-                onRollSkill={handleRollSkill}
-                onUpdateAttributeBase={handleUpdateAttributeBase}
-                onUpdateXp={handleUpdateXp}
-                onCycleSkillProficiency={handleCycleSkillProficiency}
-                onChangeClassLevel={handleChangeClassLevel}
-                onAddClassToCharacter={handleAddClassToCharacter}
-                onCreateCustomClass={handleCreateCustomClass}
-              />
+              <div className="flex flex-col gap-4">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSheetSubTab("core")}
+                    className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                      sheetSubTab === "core"
+                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    Atributos & Perícias
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetSubTab("classes")}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                      sheetSubTab === "classes"
+                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    <span>Classes & Subclasses</span>
+                    <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                      Nv {effective.level}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetSubTab("race")}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                      sheetSubTab === "race"
+                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    <span>Raça / Espécie</span>
+                    {character.raceName && (
+                      <span className="rounded bg-stone-950 px-1.5 py-0.5 text-[10px] text-amber-300">
+                        {character.raceName}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetSubTab("feats")}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                      sheetSubTab === "feats"
+                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    <span>Talentos</span>
+                    {(character.feats ?? []).length > 0 && (
+                      <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        {(character.feats ?? []).length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetSubTab("proficiencies")}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                      sheetSubTab === "proficiencies"
+                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    <span>Proficiências & Ferramentas</span>
+                  </button>
+                </div>
+
+                {sheetSubTab === "core" ? (
+                  <SheetPanel
+                    ruleset={activeRuleset}
+                    base={character}
+                    effective={effective}
+                    showXp={showXp}
+                    classCatalog={effectiveCatalog}
+                    onRollAttribute={handleRollAttribute}
+                    onRollSave={handleRollSave}
+                    onRollSkill={handleRollSkill}
+                    onUpdateAttributeBase={handleUpdateAttributeBase}
+                    onUpdateXp={handleUpdateXp}
+                    onCycleSkillProficiency={handleCycleSkillProficiency}
+                    onChangeClassLevel={handleChangeClassLevel}
+                    onOpenClassesTab={() => setSheetSubTab("classes")}
+                  />
+                ) : sheetSubTab === "classes" ? (
+                  <ClassesPanel
+                    ruleset={activeRuleset}
+                    base={character}
+                    catalogClasses={classCatalog.classes}
+                    classMap={effectiveCatalog}
+                    currentUsername={auth.user?.username}
+                    onChangeClassLevel={handleChangeClassLevel}
+                    onAddClass={handleAddClassToCharacter}
+                    onSelectSubclass={handleSelectSubclass}
+                    onCreateCatalogClass={classCatalog.createClass}
+                    onDeleteCatalogClass={classCatalog.deleteClass}
+                  />
+                ) : sheetSubTab === "race" ? (
+                  <RacesPanel
+                    ruleset={activeRuleset}
+                    base={character}
+                    catalogRaces={raceCatalog.races}
+                    catalogSpells={spellCatalog.spells}
+                    currentUsername={auth.user?.username}
+                    onSelectRace={handleSelectRace}
+                    onToggleRaceTrait={handleToggleRaceTrait}
+                    onCreateCatalogRace={raceCatalog.createRace}
+                    onDeleteCatalogRace={raceCatalog.deleteRace}
+                  />
+                ) : sheetSubTab === "feats" ? (
+                  <FeatsPanel
+                    feats={character.feats ?? []}
+                    catalogFeats={featCatalog.feats}
+                    catalogSpells={spellCatalog.spells}
+                    currentUsername={auth.user?.username}
+                    onAddFeat={handleAddFeat}
+                    onToggleFeat={handleToggleFeat}
+                    onRemoveFeat={handleRemoveFeat}
+                    onCreateCatalogFeat={featCatalog.createFeat}
+                    onDeleteCatalogFeat={featCatalog.deleteFeat}
+                  />
+                ) : (
+                  <ProficienciesPanel
+                    ruleset={activeRuleset}
+                    effective={effective}
+                    proficiencies={character.proficiencies}
+                    onUpdateProficiencies={handleUpdateProficiencies}
+                    onRollTool={handleRollTool}
+                  />
+                )}
+              </div>
             )}
 
             {activeTab === "combat" && (
               <CombatPanel
                 effective={effective}
-                actions={character.actions ?? []}
+                actions={combatActions}
                 advantage={advantage}
                 situationalFormula={situationalFormula}
                 critDamageMode={critDamageMode}
@@ -890,23 +1760,100 @@ export function App() {
                 onRollInitiative={handleRollInitiative}
                 onRollSkill={handleRollSkill}
                 onToggleResourcePip={handleToggleResourcePip}
+                onAddResource={handleAddResource}
+                onRemoveResource={handleRemoveResource}
               />
             )}
 
             {activeTab === "equipment" && (
-              <ArmorCatalogSection
-                equipment={character.equipment ?? []}
-                catalogItems={itemCatalog.items}
-                strScore={effective.attributes.str?.score ?? 10}
-                attunement={effective.attunement}
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "gear", label: "Equipamentos & Database" },
+                      {
+                        id: "bag",
+                        label: `Mochila & Moedas${(character.inventory ?? []).length ? ` (${(character.inventory ?? []).length})` : ""}`,
+                      },
+                      {
+                        id: "companions",
+                        label: `Companheiros${(character.companions ?? []).length ? ` (${(character.companions ?? []).length})` : ""}`,
+                      },
+                      {
+                        id: "notes",
+                        label: `Caderno & Receitas${(character.notes ?? []).length ? ` (${(character.notes ?? []).length})` : ""}`,
+                      },
+                    ] as const
+                  ).map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setEquipSubTab(sub.id)}
+                      className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                        equipSubTab === sub.id
+                          ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                          : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+
+                {equipSubTab === "gear" ? (
+                  <ArmorCatalogSection
+                    equipment={character.equipment ?? []}
+                    catalogItems={itemCatalog.items}
+                    strScore={effective.attributes.str?.score ?? 10}
+                    attunement={effective.attunement}
+                    proficiencies={character.proficiencies}
+                    currentUsername={auth.user?.username}
+                    onToggleEquipment={handleToggleEquipment}
+                    onToggleAttunement={handleToggleAttunement}
+                    onUpdateMaxAttunements={handleUpdateMaxAttunements}
+                    onRemoveEquipment={handleRemoveEquipment}
+                    onAddEquipment={handleAddEquipment}
+                    onCreateCatalogItem={itemCatalog.createItem}
+                    onDeleteCatalogItem={itemCatalog.deleteItem}
+                  />
+                ) : (
+                  <InventoryPanel
+                    mode={equipSubTab}
+                    inventory={character.inventory ?? []}
+                    currency={character.currency}
+                    companions={character.companions ?? []}
+                    notes={character.notes ?? []}
+                    onUpdateCurrency={handleUpdateCurrency}
+                    onAddInventoryItem={handleAddInventoryItem}
+                    onAdjustInventoryQty={handleAdjustInventoryQty}
+                    onRemoveInventoryItem={handleRemoveInventoryItem}
+                    onUseInventoryItemRoll={handleUseInventoryItemRoll}
+                    onAddCompanion={handleAddCompanion}
+                    onUpdateCompanionStatus={handleUpdateCompanionStatus}
+                    onRemoveCompanion={handleRemoveCompanion}
+                    onUpsertNote={handleUpsertNote}
+                    onRemoveNote={handleRemoveNote}
+                  />
+                )}
+              </div>
+            )}
+
+            {activeTab === "spells" && (
+              <SpellsPanel
+                ruleset={activeRuleset}
+                base={character}
+                effective={effective}
+                catalogSpells={spellCatalog.spells}
                 currentUsername={auth.user?.username}
-                onToggleEquipment={handleToggleEquipment}
-                onToggleAttunement={handleToggleAttunement}
-                onUpdateMaxAttunements={handleUpdateMaxAttunements}
-                onRemoveEquipment={handleRemoveEquipment}
-                onAddEquipment={handleAddEquipment}
-                onCreateCatalogItem={itemCatalog.createItem}
-                onDeleteCatalogItem={itemCatalog.deleteItem}
+                onUpdateSpellcasting={handleUpdateSpellcasting}
+                onAddSpell={handleAddSpell}
+                onRemoveSpell={handleRemoveSpell}
+                onTogglePrepared={handleToggleSpellPrepared}
+                onUpdateSpell={handleUpdateSpell}
+                onClearConcentration={handleClearConcentration}
+                onCastSpell={handleCastSpell}
+                onCreateCatalogSpell={spellCatalog.createSpell}
+                onDeleteCatalogSpell={spellCatalog.deleteSpell}
               />
             )}
 
@@ -916,16 +1863,6 @@ export function App() {
                 onToggleEffect={handleToggleEffect}
                 onRemoveEffect={handleRemoveEffect}
                 onAddEffect={handleAddEffect}
-              />
-            )}
-
-            {activeTab === "campaign" && (
-              <CampaignSettingsPanel
-                campaign={activeCampaign}
-                currentUserId={auth.user.id}
-                canEditRules={canEditCampaignRules}
-                canManageMembers={isCampaignGm}
-                onPatchCampaign={campaigns.patchCampaign}
               />
             )}
 
@@ -950,6 +1887,17 @@ export function App() {
               />
             )}
           </main>
+
+          {/* HP Manager Modal */}
+          {hpModalOpen && activeCampaignChar && (
+            <HpManagerModal
+              base={character}
+              effective={effective}
+              classCatalog={effectiveCatalog}
+              onClose={() => setHpModalOpen(false)}
+              onUpdateHp={handleUpdateHpConfig}
+            />
+          )}
 
           {/* Floating Toast for latest roll when Drawer is closed */}
           {toastRoll?.result && !feedDrawerOpen && (

@@ -22,6 +22,9 @@ export interface RoomRollRequest {
   kind:
     | "action_attack"
     | "action_damage"
+    | "spell_attack"
+    | "spell_damage"
+    | "tool"
     | "skill"
     | "save"
     | "attribute"
@@ -29,6 +32,12 @@ export interface RoomRollRequest {
     | "formula";
   targetId?: string;
   expression?: string;
+  castLevel?: number;
+  useProficiency?: boolean;
+  addProficiencyToDamage?: boolean;
+  attributeOverride?: string;
+  title?: string;
+  subtitle?: string;
   isCritical?: boolean;
   hidden?: boolean;
   situational?: SituationalModifier;

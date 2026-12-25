@@ -9,6 +9,7 @@ import {
   type Effect,
   type EquipmentCategory,
   type ItemRarity,
+  type WeaponSpec,
 } from "@vellum/core";
 
 export interface CreateCatalogItemInput {
@@ -23,6 +24,7 @@ export interface CreateCatalogItemInput {
   weightKg?: number;
   costGp?: number;
   armor?: ArmorSpec;
+  weapon?: WeaponSpec;
   effect?: Effect;
 }
 
@@ -130,12 +132,30 @@ export class ItemDatabaseStore {
       baseTags.add("accessory");
       baseTags.add(input.accessorySlot);
     }
+    if (input.weapon) {
+      baseTags.add("weapon");
+      baseTags.add(
+        input.weapon.weaponCategory === "simple_ranged" ||
+          input.weapon.weaponCategory === "martial_ranged"
+          ? "ranged"
+          : "melee",
+      );
+      baseTags.add(input.weapon.weaponCategory);
+      for (const prop of input.weapon.properties) {
+        baseTags.add(prop);
+      }
+    }
 
     const item: CatalogItem = {
       id,
       name: input.name.trim(),
-      category:
-        input.armor?.armorType === "shield" ? "shield" : input.armor ? "armor" : input.category,
+      category: input.weapon
+        ? "weapon"
+        : input.armor?.armorType === "shield"
+          ? "shield"
+          : input.armor
+            ? "armor"
+            : input.category,
       rarity: input.rarity,
       accessorySlot: input.accessorySlot,
       requiresAttunement: input.requiresAttunement,
@@ -145,6 +165,7 @@ export class ItemDatabaseStore {
       weightKg: input.weightKg,
       costGp: input.costGp,
       armor: input.armor,
+      weapon: input.weapon,
       effect: input.effect,
       isSystem: false,
       createdBy,

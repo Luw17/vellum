@@ -2,8 +2,11 @@ import {
   type ActionDefinition,
   type AdvantageMode,
   type EffectiveCharacter,
+  type ResourceResetRule,
+  type ResourceState,
   evaluateFormula,
 } from "@vellum/core";
+import { useState } from "react";
 import { formatSigned } from "../types.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
@@ -22,6 +25,8 @@ interface CombatPanelProps {
   onRollInitiative: () => void;
   onRollSkill: (skillId: string) => void;
   onToggleResourcePip: (resourceId: string, nextCurrent: number) => void;
+  onAddResource: (resource: ResourceState) => void;
+  onRemoveResource: (resourceId: string) => void;
 }
 
 export function CombatPanel({
@@ -38,7 +43,17 @@ export function CombatPanel({
   onRollInitiative,
   onRollSkill,
   onToggleResourcePip,
+  onAddResource,
+  onRemoveResource,
 }: CombatPanelProps) {
+  const [addingResource, setAddingResource] = useState(false);
+  const [resName, setResName] = useState("");
+  const [resMax, setResMax] = useState("3");
+  const [resReset, setResReset] = useState<ResourceResetRule>("long_rest");
+  const [resDawn, setResDawn] = useState("");
+  const [resDesc, setResDesc] = useState("");
+  const [resCounter, setResCounter] = useState(false);
+
   const resources = Object.values(effective.resources);
 
   const previewAttackBonus = (action: ActionDefinition): string => {
@@ -61,7 +76,7 @@ export function CombatPanel({
         <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
           <div className="mb-2 flex items-center gap-1.5">
             <span className="text-xs font-bold uppercase tracking-wider text-stone-400">
-              Ajuste Situacional (Regra 80/20)
+              Ajuste Situacional
             </span>
             <Tooltip content="Use para exceções rápidas da cena: Vantagem rola 2d20 e pega o maior, Desvantagem pega o menor, e o campo livre soma bônus/penalidades pontuais (ex.: +2 ou -1d4).">
               <span className="cursor-help text-stone-500 hover:text-stone-300">
@@ -191,43 +206,191 @@ export function CombatPanel({
 
       {/* Right: Resources + Quick Checks */}
       <div className="flex flex-col gap-4 lg:col-span-5">
-        {/* Resources */}
-        {resources.length > 0 && (
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">Recursos</h2>
+        {/* Resources & Item Charges */}
+        <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+              Recursos, Cargas & Contadores ({resources.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => setAddingResource((prev) => !prev)}
+              className="rounded-lg bg-stone-800 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-stone-700"
+            >
+              {addingResource ? "Cancelar" : "+ Recurso"}
+            </button>
+          </div>
+
+          {addingResource && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!resName.trim()) return;
+                const maxNum = Number.parseInt(resMax, 10) || 3;
+                onAddResource({
+                  id: `res-${Date.now().toString(36)}`,
+                  name: resName.trim(),
+                  current: resCounter ? 0 : maxNum,
+                  maxFormula: resMax.trim() || "3",
+                  resetOn: resReset,
+                  dawnRollFormula: resDawn.trim() || undefined,
+                  description: resDesc.trim() || undefined,
+                  isCounter: resCounter || undefined,
+                });
+                setResName("");
+                setResMax("3");
+                setResDawn("");
+                setResDesc("");
+                setResCounter(false);
+                setAddingResource(false);
+              }}
+              className="mt-3 flex flex-col gap-2 rounded-xl border border-stone-800 bg-stone-950 p-3"
+            >
+              <input
+                type="text"
+                value={resName}
+                onChange={(e) => setResName(e.target.value)}
+                placeholder="Nome (ex.: Cargas da Joia, Maldição)"
+                required
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={resMax}
+                  onChange={(e) => setResMax(e.target.value)}
+                  placeholder="Máx (ex.: 3, @pb)"
+                  className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
+                />
+                <select
+                  value={resReset}
+                  onChange={(e) => setResReset(e.target.value as ResourceResetRule)}
+                  className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                >
+                  <option value="long_rest">Desc. Longo</option>
+                  <option value="short_rest">Desc. Curto</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </div>
+              <input
+                type="text"
+                value={resDawn}
+                onChange={(e) => setResDawn(e.target.value)}
+                placeholder="Recarga rolada no Desc. Longo (opcional, ex.: 1d3, 1d6+1)"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
+              />
+              <input
+                type="text"
+                value={resDesc}
+                onChange={(e) => setResDesc(e.target.value)}
+                placeholder="Descrição curta (opcional)"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+              />
+              <label className="flex items-center gap-2 text-[11px] text-stone-300">
+                <input
+                  type="checkbox"
+                  checked={resCounter}
+                  onChange={(e) => setResCounter(e.target.checked)}
+                  className="accent-rose-500"
+                />
+                Contador crescente (ex.: acúmulo de maldição 0/3)
+              </label>
+              <button
+                type="submit"
+                className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
+              >
+                Salvar Recurso
+              </button>
+            </form>
+          )}
+
+          {resources.length === 0 ? (
+            <p className="mt-2.5 text-xs text-stone-500">
+              Nenhum recurso ou carga cadastrada ainda.
+            </p>
+          ) : (
             <div className="mt-2.5 flex flex-col gap-2.5">
-              {resources.map((res) => (
-                <div key={res.id} className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-medium text-stone-200">{res.name}</div>
-                    <div className="text-[11px] text-stone-500">
-                      {res.current}/{res.max} •{" "}
-                      {res.resetOn === "short_rest" ? "Desc. Curto" : "Desc. Longo"}
+              {resources.map((res) => {
+                const counterTriggered = Boolean(res.isCounter && res.current >= res.max);
+                return (
+                  <div
+                    key={res.id}
+                    className={`flex flex-col gap-1.5 rounded-xl border p-2.5 ${
+                      counterTriggered
+                        ? "border-rose-500/50 bg-rose-500/10"
+                        : "border-stone-800/80 bg-stone-950/60"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-stone-100">{res.name}</div>
+                        <div className="text-[10px] text-stone-500">
+                          {res.dawnRollFormula
+                            ? `🎲 +${res.dawnRollFormula} no Desc. Longo`
+                            : res.resetOn === "short_rest"
+                              ? "Desc. Curto"
+                              : res.resetOn === "long_rest"
+                                ? "Desc. Longo"
+                                : "Manual"}
+                          {res.description ? ` • ${res.description}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onToggleResourcePip(res.id, Math.max(0, res.current - 1))}
+                          className="h-6 w-6 rounded bg-stone-800 font-mono text-xs hover:bg-stone-700"
+                        >
+                          -
+                        </button>
+                        <span
+                          className={`min-w-[2.8rem] text-center font-mono text-xs font-bold ${
+                            counterTriggered
+                              ? "text-rose-300"
+                              : res.current === 0 && !res.isCounter
+                                ? "text-rose-400"
+                                : "text-amber-300"
+                          }`}
+                        >
+                          {res.current}/{res.max}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onToggleResourcePip(
+                              res.id,
+                              res.isCounter ? res.current + 1 : Math.min(res.max, res.current + 1),
+                            )
+                          }
+                          className="h-6 w-6 rounded bg-stone-800 font-mono text-xs hover:bg-stone-700"
+                        >
+                          +
+                        </button>
+                        {res.isCounter && res.current > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleResourcePip(res.id, 0)}
+                            className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300 hover:bg-stone-700"
+                          >
+                            Zerar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onRemoveResource(res.id)}
+                          title="Remover recurso"
+                          className="px-1 text-xs text-stone-600 hover:text-rose-400"
+                        >
+                          ×
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    {Array.from({ length: Math.min(res.max, 10) }).map((_, idx) => {
-                      const filled = idx < res.current;
-                      return (
-                        <button
-                          key={`${res.id}-pip-${idx}`}
-                          type="button"
-                          aria-label={`${res.name} ${idx + 1}`}
-                          onClick={() => onToggleResourcePip(res.id, filled ? idx : idx + 1)}
-                          className={`h-6 w-6 rounded-full border transition ${
-                            filled
-                              ? "border-amber-400 bg-amber-400/80 shadow-sm shadow-amber-500/30"
-                              : "border-stone-700 bg-stone-950 hover:border-stone-500"
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Quick Checks */}
         <div className="flex flex-col gap-2">

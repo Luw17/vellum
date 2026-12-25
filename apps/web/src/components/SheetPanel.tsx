@@ -23,8 +23,7 @@ interface SheetPanelProps {
   onUpdateXp: (nextXp: number) => void;
   onCycleSkillProficiency: (skillId: string) => void;
   onChangeClassLevel: (classId: string, delta: number) => void;
-  onAddClassToCharacter: (classId: string) => void;
-  onCreateCustomClass: (classDef: ClassDefinition) => void;
+  onOpenClassesTab: () => void;
 }
 
 const PROF_BADGE: Record<ProficiencyLevel, { symbol: string; title: string; cls: string }> = {
@@ -47,67 +46,14 @@ export function SheetPanel({
   onUpdateXp,
   onCycleSkillProficiency,
   onChangeClassLevel,
-  onAddClassToCharacter,
-  onCreateCustomClass,
+  onOpenClassesTab,
 }: SheetPanelProps) {
   const [skillQuery, setSkillQuery] = useState("");
   const [editScores, setEditScores] = useState(false);
-  const [showNewClassForm, setShowNewClassForm] = useState(false);
-  const [newClassName, setNewClassName] = useState("");
-  const [newClassBonusTarget, setNewClassBonusTarget] = useState("combat:ac");
-  const [newClassBonusFormula, setNewClassBonusFormula] = useState("1");
 
   const filteredSkills = ruleset.skills.filter((skill) =>
     skill.name.toLowerCase().includes(skillQuery.trim().toLowerCase()),
   );
-
-  const availableClassesToAdd = Object.values(classCatalog).filter(
-    (def) => !base.classes.some((c) => c.classId === def.id),
-  );
-
-  const handleCreateClass = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newClassName.trim();
-    if (!trimmed) return;
-    const id = trimmed
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/\p{Diacritic}/gu, "")
-      .replace(/[^a-z0-9]+/g, "_");
-
-    const classDef: ClassDefinition = {
-      id,
-      name: trimmed,
-      hitDie: 8,
-      tags: ["custom"],
-      savingThrowProficiencies: [],
-      features: [
-        {
-          id: `${id}-passive-1`,
-          name: `Passiva de ${trimmed}`,
-          minLevel: 1,
-          effect: {
-            id: `class-${id}-passive`,
-            name: `Passiva de ${trimmed}`,
-            source: `classe:${id}`,
-            enabled: true,
-            duration: { type: "permanent" },
-            modifiers: [
-              {
-                target: newClassBonusTarget,
-                phase: "flat",
-                formula: newClassBonusFormula.trim() || "1",
-              },
-            ],
-          },
-        },
-      ],
-    };
-
-    onCreateCustomClass(classDef);
-    setNewClassName("");
-    setShowNewClassForm(false);
-  };
 
   return (
     <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -249,114 +195,80 @@ export function SheetPanel({
             </h2>
             <button
               type="button"
-              onClick={() => setShowNewClassForm((prev) => !prev)}
-              className="text-xs font-medium text-amber-400 hover:text-amber-300"
+              onClick={onOpenClassesTab}
+              className="text-xs font-semibold text-amber-400 hover:text-amber-300"
             >
-              {showNewClassForm ? "Fechar" : "+ Nova Classe"}
+              Gerenciar Classes →
             </button>
           </div>
 
           <div className="mt-2 flex flex-col gap-1.5">
-            {base.classes.map((entry) => {
-              const def = classCatalog[entry.classId];
-              return (
-                <div
-                  key={entry.classId}
-                  className="flex items-center justify-between rounded-xl bg-stone-950/80 px-2.5 py-2"
-                >
-                  <div>
-                    <div className="text-xs font-bold text-stone-100">
-                      {def?.name ?? entry.classId}
-                      {entry.subclassId && (
-                        <span className="ml-1.5 font-normal text-stone-400">
-                          ({entry.subclassId})
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-stone-500">
-                      d{def?.hitDie ?? 8} •{" "}
-                      {def?.features.filter((f) => entry.level >= f.minLevel).length ?? 0}{" "}
-                      passiva(s) ativa(s)
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onChangeClassLevel(entry.classId, -1)}
-                      className="h-6 w-6 rounded bg-stone-800 font-mono text-xs hover:bg-stone-700"
-                    >
-                      -
-                    </button>
-                    <span className="w-6 text-center font-mono text-xs font-bold text-amber-300">
-                      {entry.level}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onChangeClassLevel(entry.classId, 1)}
-                      className="h-6 w-6 rounded bg-stone-800 font-mono text-xs hover:bg-stone-700"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {availableClassesToAdd.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {availableClassesToAdd.map((def) => (
+            {base.classes.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-stone-800 bg-stone-950/60 p-3 text-center">
+                <p className="text-xs text-stone-400">
+                  Nenhuma classe selecionada ainda. Escolha uma classe padrão ou crie sua classe
+                  personalizada para definir HP inicial, salvaguardas e habilidades.
+                </p>
                 <button
-                  key={def.id}
                   type="button"
-                  onClick={() => onAddClassToCharacter(def.id)}
-                  className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1 text-[11px] text-stone-300 hover:border-amber-500/40 hover:text-amber-200"
+                  onClick={onOpenClassesTab}
+                  className="mt-2.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
                 >
-                  + {def.name}
+                  Escolher ou Criar Classe →
                 </button>
-              ))}
-            </div>
-          )}
-
-          {showNewClassForm && (
-            <form
-              onSubmit={handleCreateClass}
-              className="mt-3 flex flex-col gap-2 rounded-xl border border-stone-800 bg-stone-950 p-2.5"
-            >
-              <input
-                type="text"
-                value={newClassName}
-                onChange={(e) => setNewClassName(e.target.value)}
-                placeholder="Nome da classe (ex.: Guardião)"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500/60 focus:outline-none"
-              />
-              <div className="grid grid-cols-2 gap-1.5">
-                <select
-                  value={newClassBonusTarget}
-                  onChange={(e) => setNewClassBonusTarget(e.target.value)}
-                  className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
-                >
-                  <option value="combat:ac">Passiva: CA</option>
-                  <option value="combat:initiative">Passiva: Iniciativa</option>
-                  <option value="combat:speed">Passiva: Deslocamento</option>
-                  <option value="roll:damage">Passiva: Dano</option>
-                </select>
-                <input
-                  type="text"
-                  value={newClassBonusFormula}
-                  onChange={(e) => setNewClassBonusFormula(e.target.value)}
-                  placeholder="Fórmula (ex.: 2)"
-                  className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
-                />
               </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
-              >
-                Criar e Adicionar Classe
-              </button>
-            </form>
-          )}
+            ) : (
+              base.classes.map((entry) => {
+                const def = classCatalog[entry.classId];
+                const subName = def?.subclasses?.find((s) => s.id === entry.subclassId)?.name;
+                return (
+                  <div
+                    key={entry.classId}
+                    className="flex items-center justify-between rounded-xl bg-stone-950/80 px-2.5 py-2"
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-stone-100">
+                        {def?.name ?? entry.classId}
+                        {entry.subclassId && (
+                          <span className="ml-1.5 font-normal text-stone-400">
+                            ({subName ?? entry.subclassId})
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-stone-500">
+                        d{def?.hitDie ?? 8} •{" "}
+                        {def?.features.filter(
+                          (f) =>
+                            entry.level >= f.minLevel &&
+                            (!f.subclassId || f.subclassId === entry.subclassId),
+                        ).length ?? 0}{" "}
+                        habilidade(s) ativa(s)
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onChangeClassLevel(entry.classId, -1)}
+                        className="h-6 w-6 rounded bg-stone-800 font-mono text-xs hover:bg-stone-700"
+                      >
+                        -
+                      </button>
+                      <span className="w-6 text-center font-mono text-xs font-bold text-amber-300">
+                        {entry.level}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangeClassLevel(entry.classId, 1)}
+                        className="h-6 w-6 rounded bg-stone-800 font-mono text-xs hover:bg-stone-700"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </div>
 

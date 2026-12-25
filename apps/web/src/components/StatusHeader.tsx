@@ -5,6 +5,8 @@ import { D20Icon } from "./VellumIcons.js";
 
 interface StatusHeaderProps {
   effective: EffectiveCharacter;
+  avatarUrl?: string;
+  raceName?: string;
   xp?: number;
   showXp?: boolean;
   classCatalog: Record<string, ClassDefinition>;
@@ -13,13 +15,17 @@ interface StatusHeaderProps {
   lastRollTotal?: number;
   onAdjustHp: (delta: number) => void;
   onAdjustTempHp: (value: number) => void;
+  onOpenHpManager: () => void;
   onUpdateXp: (nextXp: number) => void;
+  onUpdateAvatarUrl?: (nextUrl: string | undefined) => void;
   onRest: (type: "short_rest" | "long_rest") => void;
   onOpenFeedDrawer: () => void;
 }
 
 export function StatusHeader({
   effective,
+  avatarUrl,
+  raceName,
   xp,
   showXp = true,
   classCatalog,
@@ -28,25 +34,34 @@ export function StatusHeader({
   lastRollTotal,
   onAdjustHp,
   onAdjustTempHp,
+  onOpenHpManager,
   onUpdateXp,
+  onUpdateAvatarUrl,
   onRest,
   onOpenFeedDrawer,
 }: StatusHeaderProps) {
   const [hpMenuOpen, setHpMenuOpen] = useState(false);
+  const [quickHpInput, setQuickHpInput] = useState("");
   const [xpMenuOpen, setXpMenuOpen] = useState(false);
   const [xpDeltaInput, setXpDeltaInput] = useState("");
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [avatarDraft, setAvatarDraft] = useState(avatarUrl ?? "");
+  const [avatarError, setAvatarError] = useState(false);
 
-  const classSummary = effective.classes
-    .map((entry) => {
-      const def = classCatalog[entry.classId];
-      return `${def?.name ?? entry.classId} ${entry.level}`;
-    })
-    .join(" / ");
+  const classSummary =
+    effective.classes.length > 0
+      ? effective.classes
+          .map((entry) => {
+            const def = classCatalog[entry.classId];
+            return `${def?.name ?? entry.classId} ${entry.level}`;
+          })
+          .join(" / ")
+      : "Sem classe (escolha em Ficha → Classes)";
 
-  const hpPct = Math.max(
-    0,
-    Math.min(100, Math.round((effective.hp.current / effective.hp.max) * 100)),
-  );
+  const hpPct =
+    effective.hp.max > 0
+      ? Math.max(0, Math.min(100, Math.round((effective.hp.current / effective.hp.max) * 100)))
+      : 0;
 
   const acBreakdown = effective.combat.acSteps
     .filter((s) => s.applied)
@@ -61,7 +76,22 @@ export function StatusHeader({
         <div className="flex items-center justify-between gap-3">
           {/* Identity & Character */}
           <div className="flex min-w-0 items-center gap-3">
-            <img src="/icon.svg" alt="Vellum" className="h-8 w-8 shrink-0 rounded-lg" />
+            <button
+              type="button"
+              title="Alterar foto/avatar do personagem"
+              onClick={() => {
+                setAvatarDraft(avatarUrl ?? "");
+                setAvatarMenuOpen((prev) => !prev);
+              }}
+              className="group relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-stone-800 bg-stone-900 transition hover:border-amber-500/50"
+            >
+              <img
+                src={avatarUrl && !avatarError ? avatarUrl : "/icon.svg"}
+                alt={effective.name}
+                onError={() => setAvatarError(true)}
+                className="h-full w-full object-cover"
+              />
+            </button>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="font-display truncate text-base font-bold text-stone-100 sm:text-lg">
@@ -82,7 +112,10 @@ export function StatusHeader({
                   </Tooltip>
                 )}
               </div>
-              <p className="truncate text-xs text-stone-400">{classSummary}</p>
+              <p className="truncate text-xs text-stone-400">
+                {raceName ? `${raceName} • ` : ""}
+                {classSummary}
+              </p>
             </div>
           </div>
 
@@ -165,6 +198,47 @@ export function StatusHeader({
           </div>
         </div>
 
+        {avatarMenuOpen && onUpdateAvatarUrl && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAvatarError(false);
+              onUpdateAvatarUrl(avatarDraft.trim() || undefined);
+              setAvatarMenuOpen(false);
+            }}
+            className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 p-2.5"
+          >
+            <span className="text-[11px] font-semibold text-stone-400">Avatar (URL):</span>
+            <input
+              type="url"
+              value={avatarDraft}
+              onChange={(e) => setAvatarDraft(e.target.value)}
+              placeholder="https://... (imagem do personagem)"
+              className="min-w-[12rem] flex-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-amber-500 px-3 py-1 text-xs font-bold text-stone-950 hover:bg-amber-400"
+            >
+              Salvar
+            </button>
+            {avatarUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarError(false);
+                  setAvatarDraft("");
+                  onUpdateAvatarUrl(undefined);
+                  setAvatarMenuOpen(false);
+                }}
+                className="rounded-lg bg-stone-800 px-2.5 py-1 text-xs text-stone-300 hover:bg-rose-500/20 hover:text-rose-200"
+              >
+                Remover
+              </button>
+            )}
+          </form>
+        )}
+
         {/* Compact HP bar - tap to open quick HP controls */}
         <div className="mt-2 flex items-center gap-2">
           <button
@@ -180,11 +254,27 @@ export function StatusHeader({
               />
             </div>
             <span className="font-mono text-xs font-semibold text-stone-100">
-              {effective.hp.current}/{effective.hp.max}
-              {effective.hp.temp > 0 && (
-                <span className="ml-1 text-sky-400">(+{effective.hp.temp} temp)</span>
+              {effective.hp.max === 0 && effective.classes.length === 0 ? (
+                <span className="font-sans text-[11px] font-normal text-stone-400">
+                  Aguardando classe
+                </span>
+              ) : (
+                <>
+                  {effective.hp.current}/{effective.hp.max}
+                  {effective.hp.temp > 0 && (
+                    <span className="ml-1 text-sky-400">(+{effective.hp.temp} temp)</span>
+                  )}
+                </>
               )}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenHpManager}
+            className="shrink-0 rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-[11px] font-semibold text-stone-300 transition hover:border-amber-500/40 hover:text-amber-200"
+          >
+            HP Máx
           </button>
 
           {activeBuffCount > 0 && (
@@ -197,7 +287,7 @@ export function StatusHeader({
 
         {hpMenuOpen && (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900 p-2.5">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {[-10, -5, -1, 1, 5, 10].map((delta) => (
                 <button
                   key={delta}
@@ -212,27 +302,77 @@ export function StatusHeader({
                   {delta > 0 ? `+${delta}` : delta}
                 </button>
               ))}
-            </div>
-            <Tooltip content="HP Temporário absorve dano antes do HP real e não acumula com outra fonte.">
-              <div className="flex items-center gap-1.5 text-xs text-stone-300">
-                <span>HP Temp:</span>
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min={1}
+                  value={quickHpInput}
+                  onChange={(e) => setQuickHpInput(e.target.value)}
+                  placeholder="Valor"
+                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-xs text-stone-100"
+                />
                 <button
                   type="button"
-                  onClick={() => onAdjustTempHp(Math.max(0, effective.hp.temp - 1))}
-                  className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
+                  onClick={() => {
+                    const n = Number.parseInt(quickHpInput, 10);
+                    if (n > 0) {
+                      onAdjustHp(-n);
+                      setQuickHpInput("");
+                    }
+                  }}
+                  className="rounded-lg bg-rose-500/20 px-2 py-1 text-xs font-bold text-rose-200 hover:bg-rose-500/30"
                 >
-                  -
+                  Dano
                 </button>
-                <span className="w-6 text-center font-mono text-sky-400">{effective.hp.temp}</span>
                 <button
                   type="button"
-                  onClick={() => onAdjustTempHp(effective.hp.temp + 1)}
-                  className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
+                  onClick={() => {
+                    const n = Number.parseInt(quickHpInput, 10);
+                    if (n > 0) {
+                      onAdjustHp(n);
+                      setQuickHpInput("");
+                    }
+                  }}
+                  className="rounded-lg bg-emerald-500/20 px-2 py-1 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30"
                 >
-                  +
+                  Cura
                 </button>
               </div>
-            </Tooltip>
+            </div>
+            <div className="flex items-center gap-2">
+              <Tooltip content="HP Temporário absorve dano antes do HP real e não acumula com outra fonte.">
+                <div className="flex items-center gap-1.5 text-xs text-stone-300">
+                  <span>Temp:</span>
+                  <button
+                    type="button"
+                    onClick={() => onAdjustTempHp(Math.max(0, effective.hp.temp - 1))}
+                    className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
+                  >
+                    -
+                  </button>
+                  <span className="w-6 text-center font-mono text-sky-400">
+                    {effective.hp.temp}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onAdjustTempHp(effective.hp.temp + 1)}
+                    className="rounded bg-stone-800 px-2 py-1 font-mono hover:bg-stone-700"
+                  >
+                    +
+                  </button>
+                </div>
+              </Tooltip>
+              <button
+                type="button"
+                onClick={() => {
+                  setHpMenuOpen(false);
+                  onOpenHpManager();
+                }}
+                className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-500/25"
+              >
+                Configurar HP / Níveis
+              </button>
+            </div>
             <div className="flex items-center gap-1.5 md:hidden">
               <button
                 type="button"
