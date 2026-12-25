@@ -2,6 +2,7 @@ import type {
   AccessorySlot,
   ArmorSpec,
   CatalogItem,
+  ClassCollectionDefinition,
   Effect,
   EquipmentCategory,
   ItemRarity,
@@ -24,6 +25,8 @@ export interface CreateCustomItemPayload {
   weapon?: WeaponSpec;
   effect?: Effect;
   grantedSpellIds?: string[];
+  grantedCollections?: ClassCollectionDefinition[];
+  grantedCollectionsActivation?: "equipped" | "carried";
 }
 
 export function useItemCatalog(token: string | null) {

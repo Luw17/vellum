@@ -264,6 +264,8 @@ const MCP_TOOLS = [
         weapon: { type: "object" },
         effect: { type: "object" },
         grantedSpellIds: { type: "array", items: { type: "string" } },
+        grantedCollections: { type: "array", items: { type: "object" } },
+        grantedCollectionsActivation: { type: "string", enum: ["equipped", "carried"] },
       },
       required: ["name", "category"],
     },
@@ -1110,6 +1112,11 @@ export function handleMcpRequest(
           grantedSpellIds: Array.isArray(args.grantedSpellIds)
             ? (args.grantedSpellIds as string[])
             : undefined,
+          grantedCollections: Array.isArray(args.grantedCollections)
+            ? (args.grantedCollections as never)
+            : undefined,
+          grantedCollectionsActivation:
+            args.grantedCollectionsActivation === "carried" ? "carried" : undefined,
         });
         return { jsonrpc: "2.0", id, result: toolResult({ item }) };
       }

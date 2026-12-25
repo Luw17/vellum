@@ -155,60 +155,95 @@ export function filterCatalogSpellsForCollection(
 }
 
 /**
- * Returns class-specific collections ONLY for classes where the character has >= 1 level.
+ * Returns collections for:
+ * 1) Classes where the character has >= 1 level, AND
+ * 2) Equipment items that define `grantedCollections` (active when equipped+attuned, or always when
+ *    `grantedCollectionsActivation === "carried"`).
  * Requirements on entries (level/subclass) are surfaced for display/filtering, never blocking.
- * When `catalogSpells` is provided and a collection has `catalogSource.kind === "spells"`,
- * spells already added to `knownIds` or `activeIds` are automatically included in `allEntries`.
  */
 export function getAvailableClassCollections(
   base: BaseCharacter,
   classCatalog?: Record<string, ClassDefinition>,
   catalogSpells?: CatalogSpell[],
 ): AvailableClassCollection[] {
-  if (!classCatalog) return [];
   const out: AvailableClassCollection[] = [];
+  const seenCollectionIds = new Set<string>();
   const spellMap = catalogSpells ? new Map(catalogSpells.map((s) => [s.id, s])) : null;
 
-  for (const entry of base.classes) {
-    if (entry.level <= 0) continue;
-    const cls = classCatalog[entry.classId];
-    if (!cls?.collections || cls.collections.length === 0) continue;
+  const pushCollection = (
+    collection: ClassCollectionDefinition,
+    meta: { classId: string; className: string; classLevel: number; subclassId?: string },
+  ) => {
+    if (seenCollectionIds.has(collection.id)) return;
+    seenCollectionIds.add(collection.id);
 
-    for (const collection of cls.collections) {
-      const charState = base.classCollections?.[collection.id];
-      const customEntries = charState?.customEntries ?? [];
-      const seenIds = new Set(collection.entries.map((e) => e.id));
-      const merged: ClassCollectionEntry[] = [...collection.entries];
+    const charState = base.classCollections?.[collection.id];
+    const customEntries = charState?.customEntries ?? [];
+    const seenIds = new Set(collection.entries.map((e) => e.id));
+    const merged: ClassCollectionEntry[] = [...collection.entries];
 
-      for (const ce of customEntries) {
-        if (!seenIds.has(ce.id)) {
-          seenIds.add(ce.id);
-          merged.push(ce);
+    for (const ce of customEntries) {
+      if (!seenIds.has(ce.id)) {
+        seenIds.add(ce.id);
+        merged.push(ce);
+      }
+    }
+
+    if (spellMap && collection.catalogSource?.kind === "spells" && charState) {
+      const referencedIds = new Set([
+        ...(charState.knownIds ?? []),
+        ...(charState.activeIds ?? []),
+      ]);
+      for (const sid of referencedIds) {
+        if (seenIds.has(sid)) continue;
+        const match = spellMap.get(sid);
+        if (match) {
+          seenIds.add(sid);
+          merged.push(catalogSpellToCollectionEntry(match));
         }
       }
+    }
 
-      if (spellMap && collection.catalogSource?.kind === "spells" && charState) {
-        const referencedIds = new Set([
-          ...(charState.knownIds ?? []),
-          ...(charState.activeIds ?? []),
-        ]);
-        for (const sid of referencedIds) {
-          if (seenIds.has(sid)) continue;
-          const match = spellMap.get(sid);
-          if (match) {
-            seenIds.add(sid);
-            merged.push(catalogSpellToCollectionEntry(match));
-          }
-        }
+    out.push({
+      classId: meta.classId,
+      className: meta.className,
+      classLevel: meta.classLevel,
+      subclassId: meta.subclassId,
+      collection,
+      allEntries: merged,
+    });
+  };
+
+  if (classCatalog) {
+    for (const entry of base.classes) {
+      if (entry.level <= 0) continue;
+      const cls = classCatalog[entry.classId];
+      if (!cls?.collections || cls.collections.length === 0) continue;
+
+      for (const collection of cls.collections) {
+        pushCollection(collection, {
+          classId: cls.id,
+          className: cls.name,
+          classLevel: entry.level,
+          subclassId: entry.subclassId,
+        });
       }
+    }
+  }
 
-      out.push({
-        classId: cls.id,
-        className: cls.name,
-        classLevel: entry.level,
-        subclassId: entry.subclassId,
-        collection,
-        allEntries: merged,
+  for (const item of base.equipment ?? []) {
+    if (!item.grantedCollections || item.grantedCollections.length === 0) continue;
+    const isActiveItem =
+      item.grantedCollectionsActivation === "carried"
+        ? true
+        : Boolean(item.equipped && (!item.requiresAttunement || item.attuned));
+    if (!isActiveItem) continue;
+
+    for (const collection of item.grantedCollections) {
+      pushCollection(collection, {
+        classId: `item:${item.id}`,
+        className: item.name,
+        classLevel: 20,
       });
     }
   }

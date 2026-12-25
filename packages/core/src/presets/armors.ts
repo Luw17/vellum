@@ -152,6 +152,12 @@ export function catalogItemToEquipment(
       ? (JSON.parse(JSON.stringify(catalogItem.effect)) as Effect)
       : undefined,
     grantedSpellIds: catalogItem.grantedSpellIds ? [...catalogItem.grantedSpellIds] : undefined,
+    grantedCollections: catalogItem.grantedCollections
+      ? (JSON.parse(
+          JSON.stringify(catalogItem.grantedCollections),
+        ) as EquipmentItem["grantedCollections"])
+      : undefined,
+    grantedCollectionsActivation: catalogItem.grantedCollectionsActivation,
   };
 }
 

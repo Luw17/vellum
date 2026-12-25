@@ -5,6 +5,7 @@ import {
   type AccessorySlot,
   type ArmorSpec,
   type CatalogItem,
+  type ClassCollectionDefinition,
   DND5E_STANDARD_ITEMS,
   type Effect,
   type EquipmentCategory,
@@ -27,6 +28,8 @@ export interface CreateCatalogItemInput {
   weapon?: WeaponSpec;
   effect?: Effect;
   grantedSpellIds?: string[];
+  grantedCollections?: ClassCollectionDefinition[];
+  grantedCollectionsActivation?: "equipped" | "carried";
 }
 
 export interface ListItemsFilter {
@@ -169,6 +172,8 @@ export class ItemDatabaseStore {
       weapon: input.weapon,
       effect: input.effect,
       grantedSpellIds: input.grantedSpellIds?.length ? input.grantedSpellIds : undefined,
+      grantedCollections: input.grantedCollections?.length ? input.grantedCollections : undefined,
+      grantedCollectionsActivation: input.grantedCollectionsActivation,
       isSystem: false,
       createdBy,
       createdAt: new Date().toISOString(),

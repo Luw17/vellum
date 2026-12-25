@@ -36,7 +36,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | Tool | O que faz | Parâmetros principais |
 | --- | --- | --- |
 | `list_catalog_items` | Busca itens na Database Geral (D&D 5e + customizados) | `category?`, `armorType?`, `query?`, `tag?` |
-| `create_catalog_item` | Cria qualquer item (`weapon`, `armor`, `shield`, `accessory`, `gear`) com raridade, sintonização, `armor`, `weapon`, `effect` e **`grantedSpellIds`** | `name`, `category` (obrig.) + opcionais |
+| `create_catalog_item` | Cria qualquer item (`weapon`, `armor`, `shield`, `accessory`, `gear`) com raridade, sintonização, `armor`, `weapon`, `effect`, **`grantedSpellIds`** e **`grantedCollections`** (com `grantedCollectionsActivation`: `"equipped"` ou `"carried"`) | `name`, `category` (obrig.) + opcionais |
 | `create_catalog_armor` | Atalho para criar armadura ou escudo | `name`, `armorType`, `baseAc` (obrig.) + opcionais |
 | `equip_catalog_item` | Adiciona item do catálogo à ficha, com opção de já equipar, sintonizar e **sincronizar `grantedSpellIds`** automaticamente no Grimório | `characterId`, `catalogItemId` (obrig.), `equip?`, `attune?` |
 | `update_catalog_item` / `delete_catalog_item` | Edita (`patch`) ou remove um item customizado da Database Geral | `itemId` (obrig.), `patch` (no update) |

@@ -170,6 +170,8 @@ const createCatalogItemSchema = z.object({
   weapon: weaponSpecSchema.optional(),
   effect: z.record(z.unknown()).optional(),
   grantedSpellIds: z.array(z.string().min(1)).max(20).optional(),
+  grantedCollections: z.array(z.record(z.unknown())).max(10).optional(),
+  grantedCollectionsActivation: z.enum(["equipped", "carried"]).optional(),
 });
 
 const createCatalogSpellSchema = z.object({
@@ -505,6 +507,8 @@ export function buildServer(options: BuildServerOptions = {}) {
     const item = itemsDb.create(user.username, {
       ...parsed.data,
       effect: parsed.data.effect as never,
+      grantedCollections: parsed.data.grantedCollections as never,
+      grantedCollectionsActivation: parsed.data.grantedCollectionsActivation,
     });
     return reply.status(201).send({ item });
   });

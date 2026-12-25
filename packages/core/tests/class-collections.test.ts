@@ -216,4 +216,85 @@ describe("Class Collections, Progressive Class Dice (@die) & Equipment Infusions
     );
     expect(available[0]?.allEntries.some((e) => e.id === cureId)).toBe(true);
   });
+
+  it("exposes item-granted collections based on equip/attunement or carried mode and applies equipment infusions", () => {
+    const base = createDemoCharacter();
+    base.equipment = [
+      {
+        id: "eq-sniper",
+        name: "Ira de Degurechaff",
+        category: "weapon",
+        equipped: true,
+        weapon: {
+          weaponCategory: "martial_ranged",
+          damageFormula: "1d8",
+          damageType: "piercing",
+          properties: ["ammunition"],
+        },
+      },
+      {
+        id: "eq-ammo-box",
+        name: "Caixa de Munição de Energia",
+        category: "accessory",
+        equipped: true,
+        requiresAttunement: true,
+        attuned: false,
+        grantedCollections: [
+          {
+            id: "caixa-energia",
+            name: "Munição Elemental",
+            mode: "prepare",
+            limitFormula: "1",
+            entries: [
+              {
+                id: "mun-fogo",
+                name: "Carga de Fogo",
+                canTargetEquipment: true,
+                equipmentExtraDamageFormula: "1d6",
+                equipmentExtraDamageType: "fire",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "eq-recipe-book",
+        name: "Caderno Portátil",
+        category: "gear",
+        equipped: false,
+        grantedCollectionsActivation: "carried",
+        grantedCollections: [
+          {
+            id: "caderno-portatil",
+            name: "Caderno Portátil",
+            mode: "pool",
+            entries: [{ id: "nota-1", name: "Mistura Rápida" }],
+          },
+        ],
+      },
+    ];
+
+    // Before attuning ammo box: only carried item's collection is exposed
+    const before = getAvailableClassCollections(base, catalog);
+    expect(before.map((c) => c.collection.id)).toEqual(["caderno-portatil"]);
+
+    // After attuning ammo box: both collections exposed, and targeting sniper applies +1d6 fire
+    const ammoBox = base.equipment[1];
+    if (ammoBox) {
+      base.equipment[1] = { ...ammoBox, attuned: true };
+    }
+    base.classCollections = {
+      "caixa-energia": {
+        knownIds: ["mun-fogo"],
+        activeIds: ["mun-fogo"],
+        targetEquipmentByEntryId: { "mun-fogo": "eq-sniper" },
+      },
+    };
+    const after = getAvailableClassCollections(base, catalog);
+    expect(after.map((c) => c.collection.id)).toEqual(["caixa-energia", "caderno-portatil"]);
+
+    const actions = collectCharacterActions(base, catalog);
+    const sniperAction = actions.find((a) => a.id === "weapon:eq-sniper");
+    expect(sniperAction?.damageParts?.some((p) => p.damageType === "fire")).toBe(true);
+  });
 });

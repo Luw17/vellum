@@ -192,6 +192,11 @@ export function ArmorCatalogSection({
   const [magicBonus, setMagicBonus] = useState("0");
   const [minStrength, setMinStrength] = useState("");
   const [stealthDisadvantage, setStealthDisadvantage] = useState(false);
+  const [itemColName, setItemColName] = useState("");
+  const [itemColActivation, setItemColActivation] = useState<"equipped" | "carried">("equipped");
+  const [itemColSource, setItemColSource] = useState<"none" | "magia" | "tag">("none");
+  const [itemColTag, setItemColTag] = useState("");
+  const [itemColLimit, setItemColLimit] = useState("1");
 
   // Accessory-specific fields
   const [accessorySlot, setAccessorySlot] = useState<AccessorySlot>("ring");
@@ -415,6 +420,31 @@ export function ArmorCatalogSection({
         weapon,
         effect,
         grantedSpellIds: grantedSpellIds.length > 0 ? grantedSpellIds : undefined,
+        grantedCollections: itemColName.trim()
+          ? [
+              {
+                id: `item-col-${Date.now().toString(36)}`,
+                name: itemColName.trim(),
+                mode: itemColSource === "none" ? "prepare" : "picks",
+                limitFormula: itemColLimit.trim() || undefined,
+                catalogSource:
+                  itemColSource === "none"
+                    ? undefined
+                    : itemColSource === "magia"
+                      ? { kind: "spells", filterTags: ["magia"], allowBrowseAll: true }
+                      : {
+                          kind: "spells",
+                          filterTags: itemColTag
+                            .split(",")
+                            .map((t) => t.trim().toLowerCase())
+                            .filter(Boolean),
+                          allowBrowseAll: true,
+                        },
+                entries: [],
+              },
+            ]
+          : undefined,
+        grantedCollectionsActivation: itemColName.trim() ? itemColActivation : undefined,
       });
 
       if (addToSheetAfter) {
@@ -434,6 +464,8 @@ export function ArmorCatalogSection({
       setImageUrl("");
       setGrantedSpellIds([]);
       setSpellPickerSearch("");
+      setItemColName("");
+      setItemColTag("");
       setRightMode("database");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Erro ao salvar item.");
@@ -1043,6 +1075,12 @@ export function ArmorCatalogSection({
                               <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
                                 ✦ {item.grantedSpellIds.length} magia
                                 {item.grantedSpellIds.length > 1 ? "s" : ""}
+                              </span>
+                            )}
+                            {item.grantedCollections && item.grantedCollections.length > 0 && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                ◈ {item.grantedCollections.length} coleção
+                                {item.grantedCollections.length > 1 ? "ões" : ""}
                               </span>
                             )}
                             {item.armor?.stealthDisadvantage && (
@@ -1893,6 +1931,59 @@ export function ArmorCatalogSection({
                       );
                     })}
                 </div>
+              </div>
+
+              {/* Optional Granted Collection */}
+              <div className="rounded-xl border border-stone-800 bg-stone-950 p-3">
+                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  Coleção concedida pelo item (Opcional)
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={itemColName}
+                    onChange={(e) => setItemColName(e.target.value)}
+                    placeholder="Nome (ex.: Munição Elemental)"
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-500"
+                  />
+                  <select
+                    value={itemColActivation}
+                    onChange={(e) => setItemColActivation(e.target.value as "equipped" | "carried")}
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                  >
+                    <option value="equipped">Ativa quando equipado/sint.</option>
+                    <option value="carried">Ativa só na mochila</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={itemColLimit}
+                    onChange={(e) => setItemColLimit(e.target.value)}
+                    placeholder="Ref. limite (ex.: 1)"
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
+                  />
+                </div>
+                {itemColName.trim() && (
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <select
+                      value={itemColSource}
+                      onChange={(e) => setItemColSource(e.target.value as "none" | "magia" | "tag")}
+                      className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                    >
+                      <option value="none">Fonte: Entradas próprias</option>
+                      <option value="magia">Fonte: Magias da DB</option>
+                      <option value="tag">Fonte: Filtrar por Tag</option>
+                    </select>
+                    {itemColSource === "tag" && (
+                      <input
+                        type="text"
+                        value={itemColTag}
+                        onChange={(e) => setItemColTag(e.target.value)}
+                        placeholder="Tag (ex.: petisco, veneno)"
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+                      />
+                    )}
+                  </div>
+                )}
               </div>
 
               <label className="flex items-center gap-2 text-xs text-stone-300">

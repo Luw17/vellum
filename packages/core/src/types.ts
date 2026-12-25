@@ -277,6 +277,10 @@ export interface EquipmentItem {
   effect?: Effect;
   /** Optional catalog spell IDs granted while equipped (and attuned if required) */
   grantedSpellIds?: string[];
+  /** Optional collections granted by this item (e.g. Energy Ammo Box modes, Recipe Book, Bomb Belt) */
+  grantedCollections?: ClassCollectionDefinition[];
+  /** When grantedCollections become active: "equipped" (default, respects attunement) or "carried" (anywhere on sheet) */
+  grantedCollectionsActivation?: "equipped" | "carried";
 }
 
 export interface CatalogItem {
@@ -296,6 +300,10 @@ export interface CatalogItem {
   effect?: Effect;
   /** Optional catalog spell IDs granted while equipped (and attuned if required) */
   grantedSpellIds?: string[];
+  /** Optional collections granted by this item */
+  grantedCollections?: ClassCollectionDefinition[];
+  /** When grantedCollections become active: "equipped" (default, respects attunement) or "carried" */
+  grantedCollectionsActivation?: "equipped" | "carried";
   isSystem: boolean;
   createdBy?: string;
   createdAt: string;
