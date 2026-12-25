@@ -101,12 +101,32 @@ export interface ResolvedClassDie {
 
 export type ClassCollectionMode = "prepare" | "pool" | "picks";
 
+export interface ClassCollectionCatalogSource {
+  /** "none" = only class entries + customEntries; "spells" = pulls from Global Spells/Recipes DB */
+  kind: "none" | "spells";
+  /** Optional class IDs to filter spells by (empty/omitted = all classes) */
+  filterClasses?: string[];
+  /** Optional tags required to appear (e.g. ["magia"] or ["petisco"]) */
+  filterTags?: string[];
+  /** If true, user can toggle "Ver todas" even when class/tag filters are set (default true) */
+  allowBrowseAll?: boolean;
+  /** Optional informative max spell/recipe circle formula (e.g. "ceil(@class.alchemist / 2)") */
+  maxLevelFormula?: string;
+}
+
 export interface ClassCollectionEntry {
   id: string;
   name: string;
   minClassLevel?: number;
   requiredSubclassId?: string;
   tags?: string[];
+  /** Optional spell/recipe circle when sourced from Spells DB (0 = Cantrip, 1..9 = Circle) */
+  spellLevel?: number;
+  school?: string;
+  concentration?: boolean;
+  ritual?: boolean;
+  catalogSpellId?: string;
+  higherLevelFormula?: string;
   actionTime?: string;
   duration?: string;
   range?: string;
@@ -132,9 +152,17 @@ export interface ClassCollectionDefinition {
   name: string;
   description?: string;
   mode: ClassCollectionMode;
+  /** Custom label for known/book entries (e.g. "Livro de Receitas", default "Conhecidas") */
+  knownLabel?: string;
+  /** Custom label for active/prepared entries (e.g. "Poções Preparadas", default "Preparadas") */
+  activeLabel?: string;
+  /** Optional soft limit formula for known/book entries (empty = unlimited) */
+  knownLimitFormula?: string;
   limitFormula?: string;
   saveDcFormula?: string;
   resourceId?: string;
+  /** Optional external catalog source (e.g. pull spells/recipes by tags or classes) */
+  catalogSource?: ClassCollectionCatalogSource;
   entries: ClassCollectionEntry[];
 }
 

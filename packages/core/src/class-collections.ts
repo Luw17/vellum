@@ -1,5 +1,7 @@
 import type {
   BaseCharacter,
+  CatalogSpell,
+  ClassCollectionCatalogSource,
   ClassCollectionDefinition,
   ClassCollectionEntry,
   ClassDefinition,
@@ -95,15 +97,77 @@ export interface AvailableClassCollection {
 }
 
 /**
+ * Converts a CatalogSpell into a ClassCollectionEntry so classes like Alchemist (Potion Recipe Book)
+ * or Cook (Snacks/Recipes tagged "petisco") can reuse the Global Spells DB seamlessly.
+ */
+export function catalogSpellToCollectionEntry(spell: CatalogSpell): ClassCollectionEntry {
+  return {
+    id: spell.id,
+    catalogSpellId: spell.id,
+    name: spell.name,
+    spellLevel: spell.level,
+    school: spell.school,
+    concentration: spell.concentration,
+    ritual: spell.ritual,
+    higherLevelFormula: spell.higherLevelFormula,
+    actionTime: spell.castingTime,
+    duration: spell.duration,
+    range: spell.range,
+    saveAttribute: spell.saveAttribute,
+    saveSuccessEffect: spell.saveSuccessEffect,
+    rollFormula: spell.actionKind === "heal" ? spell.healFormula : spell.damageFormula,
+    damageType: spell.damageType,
+    isHeal: spell.actionKind === "heal",
+    effect: spell.effect ? (JSON.parse(JSON.stringify(spell.effect)) as Effect) : undefined,
+    tags: [...spell.tags],
+    description: spell.description,
+  };
+}
+
+/**
+ * Filters the Global Spells/Recipes catalog according to a ClassCollectionCatalogSource.
+ * Supports filtering by tags (e.g. ["petisco"] or ["magia"]) and/or class IDs (e.g. ["alchemist"]).
+ */
+export function filterCatalogSpellsForCollection(
+  catalogSpells: CatalogSpell[],
+  source?: ClassCollectionCatalogSource,
+  options: { ignoreFilters?: boolean } = {},
+): CatalogSpell[] {
+  if (!source || source.kind !== "spells") return [];
+  if (options.ignoreFilters) return [...catalogSpells];
+
+  const reqTags = (source.filterTags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean);
+  const reqClasses = (source.filterClasses ?? [])
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean);
+
+  return catalogSpells.filter((spell) => {
+    if (reqTags.length > 0) {
+      const spellTags = new Set(spell.tags.map((t) => t.trim().toLowerCase()));
+      if (!reqTags.some((t) => spellTags.has(t))) return false;
+    }
+    if (reqClasses.length > 0) {
+      const spellClasses = new Set((spell.classes ?? []).map((c) => c.trim().toLowerCase()));
+      if (!reqClasses.some((c) => spellClasses.has(c))) return false;
+    }
+    return true;
+  });
+}
+
+/**
  * Returns class-specific collections ONLY for classes where the character has >= 1 level.
  * Requirements on entries (level/subclass) are surfaced for display/filtering, never blocking.
+ * When `catalogSpells` is provided and a collection has `catalogSource.kind === "spells"`,
+ * spells already added to `knownIds` or `activeIds` are automatically included in `allEntries`.
  */
 export function getAvailableClassCollections(
   base: BaseCharacter,
   classCatalog?: Record<string, ClassDefinition>,
+  catalogSpells?: CatalogSpell[],
 ): AvailableClassCollection[] {
   if (!classCatalog) return [];
   const out: AvailableClassCollection[] = [];
+  const spellMap = catalogSpells ? new Map(catalogSpells.map((s) => [s.id, s])) : null;
 
   for (const entry of base.classes) {
     if (entry.level <= 0) continue;
@@ -114,17 +178,37 @@ export function getAvailableClassCollections(
       const charState = base.classCollections?.[collection.id];
       const customEntries = charState?.customEntries ?? [];
       const seenIds = new Set(collection.entries.map((e) => e.id));
-      const allEntries = [
-        ...collection.entries,
-        ...customEntries.filter((e) => !seenIds.has(e.id)),
-      ];
+      const merged: ClassCollectionEntry[] = [...collection.entries];
+
+      for (const ce of customEntries) {
+        if (!seenIds.has(ce.id)) {
+          seenIds.add(ce.id);
+          merged.push(ce);
+        }
+      }
+
+      if (spellMap && collection.catalogSource?.kind === "spells" && charState) {
+        const referencedIds = new Set([
+          ...(charState.knownIds ?? []),
+          ...(charState.activeIds ?? []),
+        ]);
+        for (const sid of referencedIds) {
+          if (seenIds.has(sid)) continue;
+          const match = spellMap.get(sid);
+          if (match) {
+            seenIds.add(sid);
+            merged.push(catalogSpellToCollectionEntry(match));
+          }
+        }
+      }
+
       out.push({
         classId: cls.id,
         className: cls.name,
         classLevel: entry.level,
         subclassId: entry.subclassId,
         collection,
-        allEntries,
+        allEntries: merged,
       });
     }
   }

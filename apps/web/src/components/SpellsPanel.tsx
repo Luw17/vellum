@@ -13,6 +13,7 @@ import {
   buildStandardSpellSlots,
   catalogSpellToCharacterSpell,
   computeScaledSpellFormula,
+  isGrimoireSpell,
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomSpellPayload } from "../hooks/useSpellCatalog.js";
@@ -122,7 +123,7 @@ export function SpellsPanel({
   const [newBuffTarget, setNewBuffTarget] = useState("combat:ac");
   const [newBuffFormula, setNewBuffFormula] = useState("2");
   const [newDescription, setNewDescription] = useState("");
-  const [newTags, setNewTags] = useState("");
+  const [newTags, setNewTags] = useState("magia");
   const [newClasses, setNewClasses] = useState<string[]>([]);
   const [newUseProfOnAttack, setNewUseProfOnAttack] = useState(true);
   const [newAddProfToDamage, setNewAddProfToDamage] = useState(false);
@@ -259,7 +260,7 @@ export function SpellsPanel({
       showNotice(`"${created.name}" salva na Database Geral e adicionada ao seu Grimório.`);
       setNewName("");
       setNewDescription("");
-      setNewTags("");
+      setNewTags("magia");
       setNewClasses([]);
       setRightMode("database");
     } catch (err) {
@@ -367,6 +368,7 @@ export function SpellsPanel({
 
   const filteredCatalog = catalogSpells
     .filter((s) => {
+      if (!isGrimoireSpell(s)) return false;
       if (dbLevelFilter === "custom" && s.isSystem) return false;
       if (typeof dbLevelFilter === "number" && s.level !== dbLevelFilter) return false;
       if (dbClassFilter === "mine") {

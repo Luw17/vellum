@@ -1,11 +1,13 @@
 import {
   type BaseCharacter,
+  type CatalogSpell,
   type CharacterClassCollectionState,
   type ClassCollectionEntry,
   type ClassDefinition,
   type EffectiveCharacter,
   evaluateFormula,
   expandFormulaDice,
+  filterCatalogSpellsForCollection,
   getAvailableClassCollections,
 } from "@vellum/core";
 import { useState } from "react";
@@ -15,6 +17,7 @@ interface ClassCollectionsPanelProps {
   base: BaseCharacter;
   effective: EffectiveCharacter;
   classCatalog: Record<string, ClassDefinition>;
+  catalogSpells: CatalogSpell[];
   onUpdateCollectionState: (collectionId: string, next: CharacterClassCollectionState) => void;
   onRollEntry: (title: string, formula: string, subtitle: string, resourceId?: string) => void;
   onOpenClassDiceModal: () => void;
@@ -30,14 +33,21 @@ export function ClassCollectionsPanel({
   base,
   effective,
   classCatalog,
+  catalogSpells,
   onUpdateCollectionState,
   onRollEntry,
   onOpenClassDiceModal,
 }: ClassCollectionsPanelProps) {
-  const available = getAvailableClassCollections(base, classCatalog);
+  const available = getAvailableClassCollections(base, classCatalog, catalogSpells);
   const [selectedColId, setSelectedColId] = useState<string>(available[0]?.collection.id ?? "");
   const [search, setSearch] = useState("");
-  const [filterMode, setFilterMode] = useState<"all" | "active" | "eligible" | "subclass">("all");
+  const [filterMode, setFilterMode] = useState<
+    "all" | "known" | "active" | "eligible" | "subclass"
+  >("all");
+  const [showCatalogPicker, setShowCatalogPicker] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogLevelFilter, setCatalogLevelFilter] = useState<number | "all">("all");
+  const [browseAllCatalog, setBrowseAllCatalog] = useState(false);
   const [inspecting, setInspecting] = useState<{
     entry: ClassCollectionEntry;
     colId: string;
@@ -99,6 +109,25 @@ export function ClassCollectionsPanel({
     customEntries: [],
   };
   const activeSet = new Set(state.activeIds);
+  const knownSet = new Set(state.knownIds);
+  const knownLabel = collection.knownLabel?.trim() || "Conhecidas";
+  const activeLabel =
+    collection.activeLabel?.trim() || (collection.mode === "prepare" ? "Preparadas" : "Ativas");
+  const hasCatalogSource = collection.catalogSource?.kind === "spells";
+
+  let knownSoftLimit: number | undefined;
+  if (collection.knownLimitFormula?.trim()) {
+    try {
+      knownSoftLimit = Math.floor(
+        evaluateFormula(collection.knownLimitFormula, {
+          context: effective.variables,
+          diceVars: effective.diceVars,
+        }).total,
+      );
+    } catch {
+      knownSoftLimit = undefined;
+    }
+  }
 
   let softLimit: number | undefined;
   if (collection.limitFormula?.trim()) {
@@ -127,6 +156,19 @@ export function ClassCollectionsPanel({
       saveDc = undefined;
     }
   }
+
+  const toggleKnown = (entryId: string) => {
+    const isKnown = knownSet.has(entryId);
+    const nextKnown = isKnown
+      ? state.knownIds.filter((id) => id !== entryId)
+      : [...state.knownIds, entryId];
+    const nextActive = isKnown ? state.activeIds.filter((id) => id !== entryId) : state.activeIds;
+    onUpdateCollectionState(collection.id, {
+      ...state,
+      knownIds: nextKnown,
+      activeIds: nextActive,
+    });
+  };
 
   const toggleActive = (entryId: string) => {
     const nextActive = activeSet.has(entryId)
@@ -188,6 +230,7 @@ export function ClassCollectionsPanel({
 
   const filteredEntries = allEntries.filter((entry) => {
     if (filterMode === "active" && !activeSet.has(entry.id)) return false;
+    if (filterMode === "known" && !knownSet.has(entry.id)) return false;
     if (filterMode === "eligible") {
       if (entry.minClassLevel && classLevel < entry.minClassLevel) return false;
       if (entry.requiredSubclassId && entry.requiredSubclassId !== subclassId) return false;
@@ -201,6 +244,25 @@ export function ClassCollectionsPanel({
     }
     return true;
   });
+
+  const catalogCandidates = hasCatalogSource
+    ? filterCatalogSpellsForCollection(catalogSpells, collection.catalogSource, {
+        ignoreFilters: browseAllCatalog,
+      })
+        .filter((s) => {
+          if (typeof catalogLevelFilter === "number" && s.level !== catalogLevelFilter) {
+            return false;
+          }
+          if (catalogSearch.trim()) {
+            const q = catalogSearch.trim().toLowerCase();
+            const hay =
+              `${s.name} ${s.description ?? ""} ${s.tags.join(" ")} ${(s.classes ?? []).join(" ")}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+    : [];
 
   const targetableEquipment = (base.equipment ?? []).filter(
     (eq) => eq.category === "weapon" || eq.category === "armor" || eq.category === "shield",
@@ -272,6 +334,24 @@ export function ClassCollectionsPanel({
                 <div className="font-mono text-sm font-black text-amber-300">{saveDc}</div>
               </div>
             )}
+            {hasCatalogSource && (
+              <div
+                className={`rounded-xl border px-3 py-1.5 text-center ${
+                  knownSoftLimit !== undefined && state.knownIds.length > knownSoftLimit
+                    ? "border-amber-500/50 bg-amber-500/10"
+                    : "border-stone-800 bg-stone-950"
+                }`}
+                title="Referência de limite (nunca bloqueia caso o Mestre libere extras)"
+              >
+                <div className="text-[10px] uppercase tracking-wider text-stone-500">
+                  {knownLabel}
+                </div>
+                <div className="font-mono text-sm font-black text-purple-300">
+                  {state.knownIds.length}
+                  {knownSoftLimit !== undefined ? ` / ${knownSoftLimit}` : ""}
+                </div>
+              </div>
+            )}
             <div
               className={`rounded-xl border px-3 py-1.5 text-center ${
                 softLimit !== undefined && state.activeIds.length > softLimit
@@ -280,21 +360,139 @@ export function ClassCollectionsPanel({
               }`}
               title="Referência de limite (nunca bloqueia caso o Mestre libere extras)"
             >
-              <div className="text-[10px] uppercase tracking-wider text-stone-500">Ativas</div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500">
+                {activeLabel}
+              </div>
               <div className="font-mono text-sm font-black text-sky-300">
                 {state.activeIds.length}
                 {softLimit !== undefined ? ` / ${softLimit}` : ""}
               </div>
             </div>
+            {hasCatalogSource && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCatalogPicker((p) => !p);
+                  setShowAddForm(false);
+                }}
+                className={`rounded-xl px-3 py-2 text-xs font-bold ring-1 transition ${
+                  showCatalogPicker
+                    ? "bg-purple-500/25 text-purple-200 ring-purple-500/50"
+                    : "bg-purple-500/15 text-purple-300 ring-purple-500/40 hover:bg-purple-500/25"
+                }`}
+              >
+                {showCatalogPicker ? "Fechar Catálogo" : "+ Importar da DB"}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setShowAddForm((p) => !p)}
+              onClick={() => {
+                setShowAddForm((p) => !p);
+                setShowCatalogPicker(false);
+              }}
               className="rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-500/25"
             >
-              {showAddForm ? "Fechar" : "+ Adicionar"}
+              {showAddForm ? "Fechar" : "+ Personalizada"}
             </button>
           </div>
         </div>
+
+        {/* Catalog Importer (Spells / Recipes by Tag or Class) */}
+        {showCatalogPicker && hasCatalogSource && (
+          <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-purple-500/30 bg-stone-950 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-purple-200">
+                Importar para {knownLabel} ({catalogCandidates.length} disponíveis)
+              </div>
+              {collection.catalogSource?.allowBrowseAll !== false &&
+                ((collection.catalogSource?.filterClasses?.length ?? 0) > 0 ||
+                  (collection.catalogSource?.filterTags?.length ?? 0) > 0) && (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-stone-300">
+                    <input
+                      type="checkbox"
+                      checked={browseAllCatalog}
+                      onChange={(e) => setBrowseAllCatalog(e.target.checked)}
+                      className="accent-purple-500"
+                    />
+                    Mostrar tudo da DB (ignorar filtro de classe/tag)
+                  </label>
+                )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder="Pesquisar magia ou receita..."
+                className="min-w-[12rem] flex-1 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-500"
+              />
+              <select
+                value={catalogLevelFilter}
+                onChange={(e) =>
+                  setCatalogLevelFilter(
+                    e.target.value === "all" ? "all" : Number.parseInt(e.target.value, 10),
+                  )
+                }
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-200"
+              >
+                <option value="all">Todos os círculos</option>
+                <option value={0}>Truques (0)</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}º Círculo
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid max-h-64 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+              {catalogCandidates.map((sp) => {
+                const inBook = knownSet.has(sp.id);
+                return (
+                  <div
+                    key={sp.id}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                      inBook
+                        ? "border-purple-500/40 bg-purple-500/10"
+                        : "border-stone-800 bg-stone-900/70"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-stone-100">{sp.name}</div>
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] text-stone-400">
+                        <span>{sp.level === 0 ? "Truque" : `${sp.level}º círc.`}</span>
+                        <span>• {sp.castingTime}</span>
+                        {sp.damageFormula && (
+                          <span className="font-mono text-rose-300">• {sp.damageFormula}</span>
+                        )}
+                        {sp.healFormula && (
+                          <span className="font-mono text-emerald-300">• {sp.healFormula}</span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleKnown(sp.id)}
+                      className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                        inBook
+                          ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/40"
+                          : "bg-stone-800 text-stone-200 hover:bg-purple-500/20 hover:text-purple-200"
+                      }`}
+                    >
+                      {inBook ? "✓ No Livro" : "+ Adicionar"}
+                    </button>
+                  </div>
+                );
+              })}
+              {catalogCandidates.length === 0 && (
+                <div className="col-span-full py-4 text-center text-xs text-stone-500">
+                  Nenhum item encontrado com os filtros atuais.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Add Custom Entry Form */}
         {showAddForm && (
@@ -429,7 +627,10 @@ export function ClassCollectionsPanel({
             {(
               [
                 { id: "all", label: `Todas (${allEntries.length})` },
-                { id: "active", label: `Ativas (${state.activeIds.length})` },
+                ...(hasCatalogSource
+                  ? [{ id: "known" as const, label: `${knownLabel} (${state.knownIds.length})` }]
+                  : []),
+                { id: "active", label: `${activeLabel} (${state.activeIds.length})` },
                 { id: "eligible", label: "Req. atendidos" },
                 { id: "subclass", label: "Arquétipo" },
               ] as const
@@ -489,6 +690,11 @@ export function ClassCollectionsPanel({
                       >
                         {entry.name}
                       </button>
+                      {entry.spellLevel !== undefined && (
+                        <span className="rounded bg-purple-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-purple-200">
+                          {entry.spellLevel === 0 ? "Truque" : `${entry.spellLevel}º círc.`}
+                        </span>
+                      )}
                       {entry.minClassLevel && entry.minClassLevel > 1 && (
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
@@ -607,8 +813,18 @@ export function ClassCollectionsPanel({
                         : "bg-stone-800 text-stone-300 hover:bg-stone-700"
                     }`}
                   >
-                    {isActive ? "✓ Ativa" : "Ativar"}
+                    {isActive ? `✓ ${activeLabel}` : "Preparar / Ativar"}
                   </button>
+                  {entry.catalogSpellId && (
+                    <button
+                      type="button"
+                      onClick={() => toggleKnown(entry.id)}
+                      title={`Remover de ${knownLabel}`}
+                      className="rounded-lg bg-stone-900 px-2 py-1 text-[11px] text-stone-400 hover:bg-rose-500/20 hover:text-rose-300"
+                    >
+                      ×
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

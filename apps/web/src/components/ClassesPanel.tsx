@@ -73,6 +73,12 @@ export function ClassesPanel({
   const [newColName, setNewColName] = useState("");
   const [newColLimit, setNewColLimit] = useState("1 + @pb");
   const [newColDc, setNewColDc] = useState("8 + @pb + @int.mod");
+  const [newColSourceMode, setNewColSourceMode] = useState<
+    "none" | "all_spells" | "class_spells" | "tag"
+  >("none");
+  const [newColFilterTag, setNewColFilterTag] = useState("petisco");
+  const [newColKnownLabel, setNewColKnownLabel] = useState("");
+  const [newColActiveLabel, setNewColActiveLabel] = useState("");
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -177,9 +183,38 @@ export function ClassesPanel({
               {
                 id: `col_${Date.now().toString(36)}`,
                 name: newColName.trim(),
-                mode: "prepare",
+                mode: newColSourceMode === "none" ? "prepare" : "picks",
+                knownLabel: newColKnownLabel.trim() || undefined,
+                activeLabel: newColActiveLabel.trim() || undefined,
                 limitFormula: newColLimit.trim() || undefined,
                 saveDcFormula: newColDc.trim() || undefined,
+                catalogSource:
+                  newColSourceMode === "none"
+                    ? undefined
+                    : newColSourceMode === "all_spells"
+                      ? { kind: "spells", filterTags: ["magia"], allowBrowseAll: true }
+                      : newColSourceMode === "class_spells"
+                        ? {
+                            kind: "spells",
+                            filterTags: ["magia"],
+                            filterClasses: [
+                              newName
+                                .trim()
+                                .toLowerCase()
+                                .normalize("NFD")
+                                .replace(/\p{Diacritic}/gu, "")
+                                .replace(/[^a-z0-9]+/g, "_"),
+                            ],
+                            allowBrowseAll: true,
+                          }
+                        : {
+                            kind: "spells",
+                            filterTags: newColFilterTag
+                              .split(",")
+                              .map((t) => t.trim().toLowerCase())
+                              .filter(Boolean),
+                            allowBrowseAll: true,
+                          },
                 entries: [],
               },
             ]
@@ -196,6 +231,9 @@ export function ClassesPanel({
       setNewSubName("");
       setNewDieName("");
       setNewColName("");
+      setNewColSourceMode("none");
+      setNewColKnownLabel("");
+      setNewColActiveLabel("");
       setRightMode("database");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Erro ao criar classe.");
@@ -708,7 +746,7 @@ export function ClassesPanel({
                   type="text"
                   value={newColName}
                   onChange={(e) => setNewColName(e.target.value)}
-                  placeholder="Coleção (opcional, ex.: Petiscos, Infusões)"
+                  placeholder="Coleção (ex.: Livro de Receitas, Petiscos)"
                   className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-100"
                 />
                 <input
@@ -726,6 +764,50 @@ export function ClassesPanel({
                   className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
                 />
               </div>
+
+              {newColName.trim() && (
+                <div className="flex flex-col gap-2 rounded-xl border border-stone-800 bg-stone-950/70 p-2.5">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <select
+                      value={newColSourceMode}
+                      onChange={(e) =>
+                        setNewColSourceMode(
+                          e.target.value as "none" | "all_spells" | "class_spells" | "tag",
+                        )
+                      }
+                      className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                    >
+                      <option value="none">Fonte: Própria da classe</option>
+                      <option value="all_spells">Fonte: Todas as Magias (ex.: Alquimista)</option>
+                      <option value="class_spells">Fonte: Magias desta classe</option>
+                      <option value="tag">Fonte: Filtrar por Tag (ex.: petisco)</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={newColKnownLabel}
+                      onChange={(e) => setNewColKnownLabel(e.target.value)}
+                      placeholder="Rótulo livro (ex.: Livro de Receitas)"
+                      className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-100"
+                    />
+                    <input
+                      type="text"
+                      value={newColActiveLabel}
+                      onChange={(e) => setNewColActiveLabel(e.target.value)}
+                      placeholder="Rótulo ativas (ex.: Poções Preparadas)"
+                      className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-100"
+                    />
+                  </div>
+                  {newColSourceMode === "tag" && (
+                    <input
+                      type="text"
+                      value={newColFilterTag}
+                      onChange={(e) => setNewColFilterTag(e.target.value)}
+                      placeholder="Tags da DB (separadas por vírgula, ex.: petisco, receita)"
+                      className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+                    />
+                  )}
+                </div>
+              )}
 
               <textarea
                 rows={2}

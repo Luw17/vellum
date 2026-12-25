@@ -1854,6 +1854,7 @@ export function App() {
                     base={character}
                     effective={effective}
                     classCatalog={effectiveCatalog}
+                    catalogSpells={spellCatalog.spells}
                     onUpdateCollectionState={handleUpdateClassCollection}
                     onRollEntry={handleRollCollectionEntry}
                     onOpenClassDiceModal={() => setClassDiceModalOpen(true)}

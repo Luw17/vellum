@@ -261,10 +261,15 @@ const MCP_TOOLS = [
   },
   {
     name: "list_catalog_spells",
-    description: "Lista magias da Database Geral (padrão D&D 5e + customizadas).",
+    description:
+      "Lista magias e receitas da Database Geral (padrão D&D 5e com tag 'magia' + customizadas com qualquer tag como 'petisco').",
     inputSchema: {
       type: "object",
-      properties: { level: { type: "number" }, query: { type: "string" } },
+      properties: {
+        level: { type: "number" },
+        tag: { type: "string" },
+        query: { type: "string" },
+      },
     },
   },
   {
@@ -910,6 +915,7 @@ export function handleMcpRequest(
           result: toolResult({
             spells: spellsDb.list({
               level: typeof args.level === "number" ? args.level : undefined,
+              tag: typeof args.tag === "string" ? args.tag : undefined,
               query: typeof args.query === "string" ? args.query : undefined,
             }),
           }),

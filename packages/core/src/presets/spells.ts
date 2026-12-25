@@ -335,9 +335,20 @@ export function rollSpellDamageOrHeal(
   });
 }
 
+/**
+ * Returns true if a catalog entry belongs in the normal Spell Grimoire.
+ * Entries explicitly created without the "magia" tag (e.g. tagged only with "petisco")
+ * are kept out of the normal Grimoire and appear only in Class Collections matching their tags.
+ */
+export function isGrimoireSpell(spell: { tags?: string[] }): boolean {
+  const tags = (spell.tags ?? []).map((t) => t.trim().toLowerCase());
+  return tags.includes("magia");
+}
+
 function makeSystemSpell(spec: Omit<CatalogSpell, "isSystem" | "createdAt">): CatalogSpell {
   return {
     ...spec,
+    tags: Array.from(new Set(["magia", ...spec.tags])),
     isSystem: true,
     createdAt: SYSTEM_DATE,
   };

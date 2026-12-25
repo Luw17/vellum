@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  type CatalogSpell,
   type ClassDefinition,
   DND5E_BASE_RULESET,
+  DND5E_STANDARD_SPELLS,
   STARTER_CLASS_CATALOG,
   collectCharacterActions,
   computeEffectiveCharacter,
   createDemoCharacter,
   evaluateFormula,
+  filterCatalogSpellsForCollection,
   getAvailableClassCollections,
+  isGrimoireSpell,
 } from "../src/index.js";
 
 describe("Class Collections, Progressive Class Dice (@die) & Equipment Infusions", () => {
@@ -132,5 +136,84 @@ describe("Class Collections, Progressive Class Dice (@die) & Equipment Infusions
     expect(veiaAction?.attackBonusFormula).toContain("+ 1");
     expect(veiaAction?.damageFormula).toContain("@die.tempero");
     expect(veiaAction?.damageType).toContain("fire");
+  });
+
+  it("filters catalog spells by tags/classes for collections and keeps non-magia tags out of normal grimoire", () => {
+    const petiscoCatalogEntry: CatalogSpell = {
+      id: "recipe-bolinho",
+      name: "Bolinho Revigorante",
+      level: 1,
+      school: "transmutation",
+      castingTime: "1 ação bônus",
+      range: "Toque",
+      duration: "Instantânea",
+      concentration: false,
+      ritual: false,
+      components: ["M"],
+      actionKind: "heal",
+      healFormula: "1d6 + @con.mod",
+      tags: ["petisco"],
+      isSystem: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    const allCatalog = [petiscoCatalogEntry, ...DND5E_STANDARD_SPELLS];
+
+    // Standard spells carry "magia" and appear in the normal Grimoire; "petisco" only does not
+    const firstStdSpell = DND5E_STANDARD_SPELLS[0];
+    expect(firstStdSpell).toBeDefined();
+    expect(isGrimoireSpell(firstStdSpell ?? { tags: [] })).toBe(true);
+    expect(isGrimoireSpell(petiscoCatalogEntry)).toBe(false);
+
+    // Alchemist pulling all "magia" spells
+    const alchemistSpells = filterCatalogSpellsForCollection(allCatalog, {
+      kind: "spells",
+      filterTags: ["magia"],
+    });
+    expect(alchemistSpells.length).toBe(DND5E_STANDARD_SPELLS.length);
+    expect(alchemistSpells.some((s) => s.id === "recipe-bolinho")).toBe(false);
+
+    // Cook pulling only "petisco" tag
+    const cookEntries = filterCatalogSpellsForCollection(allCatalog, {
+      kind: "spells",
+      filterTags: ["petisco"],
+    });
+    expect(cookEntries).toHaveLength(1);
+    expect(cookEntries[0]?.id).toBe("recipe-bolinho");
+
+    // Merging known/active catalog spells into getAvailableClassCollections
+    const alchemistClass: ClassDefinition = {
+      id: "alquimista",
+      name: "Alquimista",
+      hitDie: 8,
+      tags: ["custom"],
+      savingThrowProficiencies: ["int", "con"],
+      collections: [
+        {
+          id: "livro-receitas",
+          name: "Livro de Receitas",
+          mode: "picks",
+          knownLabel: "Livro de Receitas",
+          activeLabel: "Poções Preparadas",
+          limitFormula: "max(1, @int.mod + @class.alquimista)",
+          catalogSource: { kind: "spells", filterTags: ["magia"] },
+          entries: [],
+        },
+      ],
+      features: [],
+    };
+    const base = createDemoCharacter();
+    base.classes = [{ classId: "alquimista", level: 3 }];
+    const cureId =
+      DND5E_STANDARD_SPELLS.find((s) => s.id.includes("cure"))?.id ?? firstStdSpell?.id ?? "";
+    base.classCollections = {
+      "livro-receitas": { knownIds: [cureId], activeIds: [cureId] },
+    };
+    const available = getAvailableClassCollections(
+      base,
+      { ...catalog, alquimista: alchemistClass },
+      allCatalog,
+    );
+    expect(available[0]?.allEntries.some((e) => e.id === cureId)).toBe(true);
   });
 });

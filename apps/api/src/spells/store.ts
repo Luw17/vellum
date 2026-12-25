@@ -41,6 +41,7 @@ export interface CreateCatalogSpellInput {
 export interface ListSpellsFilter {
   level?: number;
   school?: string;
+  tag?: string;
   query?: string;
 }
 
@@ -91,10 +92,12 @@ export class SpellDatabaseStore {
     ];
 
     const q = filter.query?.trim().toLowerCase();
+    const tagFilter = filter.tag?.trim().toLowerCase();
 
     return all.filter((spell) => {
       if (filter.level !== undefined && spell.level !== filter.level) return false;
       if (filter.school && filter.school !== "all" && spell.school !== filter.school) return false;
+      if (tagFilter && !spell.tags.some((t) => t.toLowerCase() === tagFilter)) return false;
       if (q) {
         const hay =
           `${spell.name} ${spell.description ?? ""} ${spell.tags.join(" ")} ${spell.school}`.toLowerCase();
@@ -106,9 +109,11 @@ export class SpellDatabaseStore {
 
   create(createdBy: string, input: CreateCatalogSpellInput): CatalogSpell {
     const id = `spell-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+    const userTags = (input.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const effectiveUserTags = userTags.length > 0 ? userTags : ["magia"];
     const tags = Array.from(
       new Set([
-        ...(input.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean),
+        ...effectiveUserTags,
         input.level === 0 ? "cantrip" : `circle:${input.level}`,
         input.school,
       ]),

@@ -667,7 +667,7 @@ export function buildServer(options: BuildServerOptions = {}) {
 
   // --- Global Shared Spells Database ---
   app.get("/api/spells", async (request) => {
-    const query = request.query as { level?: string; school?: string; q?: string };
+    const query = request.query as { level?: string; school?: string; tag?: string; q?: string };
     const parsedLevel =
       query.level !== undefined && query.level !== ""
         ? Number.parseInt(query.level, 10)
@@ -676,6 +676,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       spells: spellsDb.list({
         level: parsedLevel !== undefined && !Number.isNaN(parsedLevel) ? parsedLevel : undefined,
         school: query.school,
+        tag: query.tag,
         query: query.q,
       }),
     };
