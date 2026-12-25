@@ -170,7 +170,7 @@ export function LandingHome({ onLogin, onRegister }: LandingHomeProps) {
                     htmlFor="home-displayname"
                     className="mb-1 block text-xs font-medium text-stone-300"
                   >
-                    Nome na mesa <span className="text-stone-500">(opcional)</span>
+                    Nome de exibição <span className="text-stone-500">(opcional)</span>
                   </label>
                   <input
                     id="home-displayname"

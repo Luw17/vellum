@@ -383,7 +383,7 @@ export function InventoryPanel({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-bold text-stone-100">{item.name}</span>
                         <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
-                          {INV_CAT_LABEL[item.category]}
+                          {INV_CAT_LABEL[item.category] ?? item.category}
                         </span>
                         {item.rollFormula && (
                           <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] text-rose-200">

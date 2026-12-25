@@ -78,11 +78,13 @@ export function isProficientWithArmor(
   armorType: ArmorType,
   proficiencies?: CharacterProficiencies,
 ): boolean {
+  const armors = Array.isArray(proficiencies?.armors) ? proficiencies.armors : [];
+  const weapons = Array.isArray(proficiencies?.weapons) ? proficiencies.weapons : [];
   // If character hasn't configured proficiencies yet, don't nag with warnings
-  if (!proficiencies || (proficiencies.armors.length === 0 && proficiencies.weapons.length === 0)) {
+  if (!proficiencies || (armors.length === 0 && weapons.length === 0)) {
     return true;
   }
-  return proficiencies.armors.includes(armorType);
+  return armors.includes(armorType);
 }
 
 export function isProficientWithWeapon(
@@ -92,10 +94,11 @@ export function isProficientWithWeapon(
 ): boolean {
   // Explicit per-item override always wins
   if (weapon.proficient === false) return false;
+  const weapons = Array.isArray(proficiencies?.weapons) ? proficiencies.weapons : [];
   // If character hasn't configured weapon proficiencies yet, default to proficient
-  if (!proficiencies || proficiencies.weapons.length === 0) return true;
+  if (!proficiencies || weapons.length === 0) return true;
 
-  const list = proficiencies.weapons.map((w) => w.trim().toLowerCase());
+  const list = weapons.map((w) => w.trim().toLowerCase());
   const isSimple =
     weapon.weaponCategory === "simple_melee" || weapon.weaponCategory === "simple_ranged";
   const isMartial =

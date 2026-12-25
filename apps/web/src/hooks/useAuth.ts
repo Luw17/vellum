@@ -227,7 +227,7 @@ export function useAuth() {
       if (!token) return;
       const res = await fetch(`/api/characters/${encodeURIComponent(characterId)}`, {
         method: "DELETE",
-        headers: authHeaders(token),
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
       setCharacters((prev) => {
@@ -236,7 +236,7 @@ export function useAuth() {
         return remaining;
       });
     },
-    [token, authHeaders],
+    [token],
   );
 
   const createApiKey = useCallback(
@@ -260,13 +260,13 @@ export function useAuth() {
       if (!token) return;
       const res = await fetch(`/api/auth/api-keys/${encodeURIComponent(keyId)}`, {
         method: "DELETE",
-        headers: authHeaders(token),
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         setApiKeys((prev) => prev.filter((k) => k.id !== keyId));
       }
     },
-    [token, authHeaders],
+    [token],
   );
 
   const activeCharacter = characters.find((c) => c.id === activeCharacterId) ?? null;

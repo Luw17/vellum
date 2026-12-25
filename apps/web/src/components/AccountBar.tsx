@@ -48,6 +48,7 @@ export function AccountBar({
 
   // New character form state
   const [newCharName, setNewCharName] = useState("");
+  const [newKeyLabel, setNewKeyLabel] = useState("");
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
 
@@ -161,7 +162,7 @@ export function AccountBar({
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Nome na mesa (opcional)"
+                    placeholder="Nome de exibição (opcional)"
                     className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100"
                   />
                 )}
@@ -278,20 +279,30 @@ export function AccountBar({
 
               {/* Personal MCP API Keys */}
               <div className="flex flex-col gap-2 border-t border-stone-800 pt-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
                     Chaves MCP (Agente IA)
                   </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newKeyLabel}
+                    onChange={(e) => setNewKeyLabel(e.target.value)}
+                    placeholder="Nome da chave (ex.: Antigravity)"
+                    className="min-w-0 flex-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-[11px] text-stone-100 placeholder:text-stone-500"
+                  />
                   <button
                     type="button"
                     onClick={async () => {
-                      const created = await onCreateApiKey("Antigravity MCP");
+                      const created = await onCreateApiKey(newKeyLabel.trim() || "Chave MCP");
                       setRevealedKey(created.key);
+                      setNewKeyLabel("");
                       setCopiedKey(false);
                     }}
-                    className="text-[11px] font-semibold text-amber-400 hover:text-amber-300"
+                    className="shrink-0 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25"
                   >
-                    + Gerar Chave
+                    + Gerar
                   </button>
                 </div>
 

@@ -468,7 +468,8 @@ export function ArmorCatalogSection({
     }
     if (catalogSearch.trim()) {
       const q = catalogSearch.trim().toLowerCase();
-      const hay = `${item.name} ${item.description ?? ""} ${item.tags.join(" ")}`.toLowerCase();
+      const hay =
+        `${item.name} ${item.description ?? ""} ${(item.tags ?? []).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -660,12 +661,12 @@ export function ArmorCatalogSection({
                                       {formatWeaponSummary(item.weapon)}
                                     </span>
                                   )}
-                                  {item.weapon?.properties.slice(0, 3).map((prop) => (
+                                  {(item.weapon?.properties ?? []).slice(0, 3).map((prop) => (
                                     <span
                                       key={prop}
                                       className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300"
                                     >
-                                      {WEAPON_PROP_LABEL[prop]}
+                                      {WEAPON_PROP_LABEL[prop] ?? prop}
                                     </span>
                                   ))}
                                   {item.weapon?.range && (
@@ -685,7 +686,7 @@ export function ArmorCatalogSection({
                                   )}
                                   {item.accessorySlot && (
                                     <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300">
-                                      {SLOT_LABEL[item.accessorySlot]}
+                                      {SLOT_LABEL[item.accessorySlot] ?? item.accessorySlot}
                                     </span>
                                   )}
                                   {rarityInfo && item.rarity !== "common" && (
@@ -989,12 +990,12 @@ export function ArmorCatalogSection({
                                 {formatWeaponSummary(item.weapon)}
                               </span>
                             )}
-                            {item.weapon?.properties.slice(0, 3).map((prop) => (
+                            {(item.weapon?.properties ?? []).slice(0, 3).map((prop) => (
                               <span
                                 key={prop}
                                 className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300"
                               >
-                                {WEAPON_PROP_LABEL[prop]}
+                                {WEAPON_PROP_LABEL[prop] ?? prop}
                               </span>
                             ))}
                             {item.weapon?.range && (
@@ -1009,7 +1010,7 @@ export function ArmorCatalogSection({
                             )}
                             {item.accessorySlot && (
                               <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300">
-                                {SLOT_LABEL[item.accessorySlot]}
+                                {SLOT_LABEL[item.accessorySlot] ?? item.accessorySlot}
                               </span>
                             )}
                             {rarityInfo && item.rarity !== "common" && (
