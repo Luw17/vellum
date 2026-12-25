@@ -1,6 +1,7 @@
 import {
   type ActionDefinition,
   type AdvantageMode,
+  type CharacterFeat,
   type DamagePart,
   type Effect,
   type EffectiveCharacter,
@@ -24,14 +25,16 @@ interface CombatPanelProps {
   actions: ActionDefinition[];
   equipment?: EquipmentItem[];
   activeEffects?: Effect[];
+  feats?: CharacterFeat[];
   damageTypes?: string[];
   advantage: AdvantageMode;
   situationalFormula: string;
-  critDamageMode: boolean;
+  critMultiplier: 1 | 2 | 3;
   onChangeAdvantage: (mode: AdvantageMode) => void;
   onChangeSituational: (formula: string) => void;
-  onToggleCritDamage: () => void;
+  onChangeCritMultiplier: (mult: 1 | 2 | 3) => void;
   onToggleEffect?: (effectId: string) => void;
+  onToggleFeat?: (featId: string) => void;
   onRollAttack: (action: ActionDefinition) => void;
   onRollDamage: (action: ActionDefinition, overrides?: DamageRollOverrides) => void;
   onRollInitiative: () => void;
@@ -48,9 +51,30 @@ function getActionGroupName(name: string): { group: string; variant: string } {
   }
   const bracketIdx = name.indexOf(" [");
   if (bracketIdx > 0) {
-    return { group: name.slice(0, bracketIdx).trim(), variant: name.slice(bracketIdx).trim() };
+    const inner = name
+      .slice(bracketIdx + 2)
+      .replace(/\]$/, "")
+      .trim();
+    return {
+      group: name.slice(0, bracketIdx).trim(),
+      variant: inner ? `Ataque Base (${inner})` : "Ataque Base",
+    };
   }
   return { group: name.trim(), variant: "Ataque Padrão" };
+}
+
+function summarizeCombatModifiers(effect: Effect): string {
+  const parts: string[] = [];
+  for (const m of effect.modifiers) {
+    if (m.target === "roll:attack") {
+      parts.push(`${m.formula.startsWith("-") ? "" : "+"}${m.formula} Atq`);
+    } else if (m.target === "roll:damage") {
+      parts.push(
+        `${m.formula.startsWith("-") ? "" : "+"}${m.formula}${m.damageType ? ` ${m.damageType}` : " Dano"}`,
+      );
+    }
+  }
+  return parts.join(" / ");
 }
 
 export function CombatPanel({
@@ -58,6 +82,7 @@ export function CombatPanel({
   actions,
   equipment = [],
   activeEffects = [],
+  feats = [],
   damageTypes = [
     "piercing",
     "slashing",
@@ -76,11 +101,12 @@ export function CombatPanel({
   ],
   advantage,
   situationalFormula,
-  critDamageMode,
+  critMultiplier,
   onChangeAdvantage,
   onChangeSituational,
-  onToggleCritDamage,
+  onChangeCritMultiplier,
   onToggleEffect,
+  onToggleFeat,
   onRollAttack,
   onRollDamage,
   onRollInitiative,
@@ -115,6 +141,10 @@ export function CombatPanel({
   const combatBuffs = activeEffects.filter((eff) =>
     eff.modifiers.some((m) => m.target === "roll:attack" || m.target === "roll:damage"),
   );
+  const combatFeats = feats.filter((f) =>
+    f.effect?.modifiers.some((m) => m.target === "roll:attack" || m.target === "roll:damage"),
+  );
+  const critDamageMode = critMultiplier > 1;
 
   const buildDamageOverrides = (): DamageRollOverrides | undefined => {
     const extraParts: DamagePart[] = extraDmgFormula.trim()
@@ -270,55 +300,99 @@ export function CombatPanel({
             </div>
           </div>
 
-          {/* Active Equipped Items & Combat Buffs Strip */}
-          {(activeCombatItems.length > 0 || combatBuffs.length > 0) && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-stone-800/80 pt-2 text-[11px]">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                Ativos nas rolagens:
+          {/* Modular Combat Checkboxes (Feats, Buffs/Riders, Equipped Items) */}
+          {(activeCombatItems.length > 0 || combatBuffs.length > 0 || combatFeats.length > 0) && (
+            <div className="mt-2.5 flex flex-col gap-1.5 border-t border-stone-800/80 pt-2.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                Montagem Modular (marque o que entra na rolagem)
               </span>
-              {activeCombatItems.map((item) => (
-                <span
-                  key={item.id}
-                  className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200"
-                >
-                  ✓ {item.name}
-                </span>
-              ))}
-              {combatBuffs.map((buff) => (
-                <button
-                  key={buff.id}
-                  type="button"
-                  onClick={() => onToggleEffect?.(buff.id)}
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
-                    buff.enabled
-                      ? "border border-amber-500/40 bg-amber-500/15 text-amber-200"
-                      : "border border-stone-800 bg-stone-950 text-stone-500 hover:text-stone-300"
-                  }`}
-                >
-                  {buff.enabled ? "✓" : "○"} {buff.name}
-                </button>
-              ))}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {combatFeats.map((feat) => {
+                  const summary = feat.effect ? summarizeCombatModifiers(feat.effect) : "";
+                  return (
+                    <button
+                      key={feat.id}
+                      type="button"
+                      onClick={() => onToggleFeat?.(feat.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                        feat.enabled
+                          ? "border border-amber-500/50 bg-amber-500/15 text-amber-200"
+                          : "border border-stone-800 bg-stone-950 text-stone-400 hover:text-stone-200"
+                      }`}
+                    >
+                      <span>{feat.enabled ? "☑" : "☐"}</span>
+                      <span>{feat.name}</span>
+                      {summary && (
+                        <span className="font-mono text-[10px] opacity-80">({summary})</span>
+                      )}
+                    </button>
+                  );
+                })}
+                {combatBuffs.map((buff) => {
+                  const summary = summarizeCombatModifiers(buff);
+                  return (
+                    <button
+                      key={buff.id}
+                      type="button"
+                      onClick={() => onToggleEffect?.(buff.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                        buff.enabled
+                          ? "border border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
+                          : "border border-stone-800 bg-stone-950 text-stone-400 hover:text-stone-200"
+                      }`}
+                    >
+                      <span>{buff.enabled ? "☑" : "☐"}</span>
+                      <span>{buff.name}</span>
+                      {summary && (
+                        <span className="font-mono text-[10px] opacity-80">({summary})</span>
+                      )}
+                    </button>
+                  );
+                })}
+                {activeCombatItems.map((item) => (
+                  <span
+                    key={item.id}
+                    title="Item equipado/sintonizado somado automaticamente"
+                    className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[10px] font-semibold text-sky-200"
+                  >
+                    ✦ {item.name}
+                  </span>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
         {/* 1-Tap Actions (Grouped by Weapon) */}
         <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
               Ações Rápidas (1 toque)
             </h2>
-            <button
-              type="button"
-              onClick={onToggleCritDamage}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                critDamageMode
-                  ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/50"
-                  : "bg-stone-900 text-stone-400 ring-1 ring-stone-800 hover:text-stone-200"
-              }`}
-            >
-              {critDamageMode ? "Dano Crítico ON (2× dados)" : "Crítico Manual"}
-            </button>
+            <div className="flex items-center gap-1 rounded-full border border-stone-800 bg-stone-950 p-0.5 text-[11px] font-semibold">
+              {(
+                [
+                  { mult: 1 as const, label: "Normal" },
+                  { mult: 2 as const, label: "Crit 2×" },
+                  { mult: 3 as const, label: "Crit 3×" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.mult}
+                  type="button"
+                  onClick={() => onChangeCritMultiplier(opt.mult)}
+                  className={`rounded-full px-2.5 py-0.5 transition ${
+                    critMultiplier === opt.mult
+                      ? opt.mult > 1
+                        ? "bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50"
+                        : "bg-stone-800 text-stone-100"
+                      : "text-stone-400 hover:text-stone-200"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {groupedActions.map((grp) =>
@@ -364,7 +438,7 @@ export function CombatPanel({
                         }`}
                       >
                         <span className="text-[10px] uppercase tracking-wider opacity-80">
-                          {critDamageMode ? "Crit" : "Dano"}
+                          {critDamageMode ? `Crit ${critMultiplier}×` : "Dano"}
                         </span>
                         <span className="mt-0.5 font-mono text-xs">
                           {action.damageFormula.split(" ")[0]}

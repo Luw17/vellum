@@ -243,6 +243,7 @@ export function runModifierPipeline(input: PipelineInput): PipelineOutput {
       applied: item.applied,
       reasonIfIgnored: item.reasonIfIgnored,
       dice: item.evalResult.dice.length > 0 ? item.evalResult.dice : undefined,
+      damageType: item.candidate.modifier.damageType,
     });
     if (item.applied) {
       total += item.evalResult.total;

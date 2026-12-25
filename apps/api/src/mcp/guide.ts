@@ -128,7 +128,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 - **Funções:** \`max(a, b)\`, \`min(a, b)\`, \`floor(x)\`, \`ceil(x)\`
 - **Alvos (\`target\`) de \`Modifier\`:**
   - \`combat:ac\`, \`combat:initiative\`, \`combat:speed\`, \`resource:hp.max\`
-  - \`roll:attack\`, \`roll:damage\`, \`attr.<id>\`, \`save.<id>\`, \`save.all\`, \`skill.<id>\`
+  - \`roll:attack\`, \`roll:damage\` (aceita \`damageType\` opcional, ex.: \`"lightning"\`, \`"poison"\`, \`"piercing"\`, para separar no breakdown de dano e aparecer como checkbox modular na aba Combate!), \`attr.<id>\`, \`save.<id>\`, \`save.all\`, \`skill.<id>\`
   - \`phase\`: \`"base"\` | \`"flat"\` | \`"mult"\` | \`"override"\`
 
 ---

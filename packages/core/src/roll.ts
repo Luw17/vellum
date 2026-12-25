@@ -164,7 +164,15 @@ export function rollDamage(input: DamageRollInput): RollResult {
     const key = type.trim().toLowerCase() || "untyped";
     breakdownMap.set(key, (breakdownMap.get(key) ?? 0) + amount);
   };
-  addBreakdown(primaryType, Math.max(0, Math.floor(pipeline.total)));
+  let typedFlatSum = 0;
+  for (const step of pipeline.steps) {
+    if (step.applied && step.phase === "flat" && step.damageType) {
+      const val = Math.max(0, Math.floor(step.value));
+      typedFlatSum += val;
+      addBreakdown(step.damageType, val);
+    }
+  }
+  addBreakdown(primaryType, Math.max(0, Math.floor(pipeline.total - typedFlatSum)));
 
   for (const part of input.extraParts ?? []) {
     if (!part.formula.trim()) continue;

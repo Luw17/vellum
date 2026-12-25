@@ -89,6 +89,7 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     title: z.string().max(80).optional(),
     subtitle: z.string().max(80).optional(),
     isCritical: z.boolean().optional(),
+    criticalDiceMultiplier: z.number().int().min(1).max(5).optional(),
     hidden: z.boolean().optional(),
     damageTypeOverride: z.string().max(40).optional(),
     extraDamageParts: z

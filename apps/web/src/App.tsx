@@ -148,7 +148,7 @@ export function App() {
   // Regra 80/20 state
   const [advantage, setAdvantage] = useState<AdvantageMode>("normal");
   const [situationalFormula, setSituationalFormula] = useState("");
-  const [critDamageMode, setCritDamageMode] = useState(false);
+  const [critMultiplier, setCritMultiplier] = useState<1 | 2 | 3>(1);
   const [hiddenRollMode, setHiddenRollMode] = useState(false);
 
   // Isolated feed state + toast for last roll when drawer is closed
@@ -191,7 +191,7 @@ export function App() {
         if (event.result?.isCritical) {
           hapticCritical();
           if (event.subtitle === "Ataque") {
-            setCritDamageMode(true);
+            setCritMultiplier(2);
           }
         }
       }
@@ -1035,8 +1035,8 @@ export function App() {
       (spell.actionKind === "save" && spell.damageFormula) ||
       spell.actionKind === "heal"
     ) {
-      const isCrit = critDamageMode;
-      setCritDamageMode(false);
+      const isCrit = critMultiplier > 1;
+      setCritMultiplier(1);
       const subtitle =
         spell.actionKind === "heal"
           ? `Cura • ${castTag}`
@@ -1093,7 +1093,7 @@ export function App() {
       });
       if (result.isCritical) {
         hapticCritical();
-        setCritDamageMode(true);
+        setCritMultiplier(2);
       }
       pushLocalRoll(spell.name, result, subtitle);
       return;
@@ -1137,21 +1137,23 @@ export function App() {
     });
     if (result.isCritical) {
       hapticCritical();
-      setCritDamageMode(true);
+      setCritMultiplier(2);
     }
     pushLocalRoll(action.name, result, "Ataque");
   };
 
   const handleRollDamage = (action: ActionDefinition, overrides?: DamageRollOverrides) => {
     hapticTap();
-    const isCrit = critDamageMode;
-    setCritDamageMode(false);
+    const mult = critMultiplier;
+    const isCrit = mult > 1;
+    setCritMultiplier(1);
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
         kind: "action_damage",
         targetId: action.id,
         isCritical: isCrit,
+        criticalDiceMultiplier: isCrit ? mult : undefined,
         hidden: isGmInSession && hiddenRollMode,
         damageTypeOverride: overrides?.damageTypeOverride,
         extraDamageParts: overrides?.extraParts,
@@ -1163,6 +1165,7 @@ export function App() {
     const result = rollActionDamage(effective, character, action, {
       classCatalog: effectiveCatalog,
       isCritical: isCrit,
+      criticalDiceMultiplier: isCrit ? mult : undefined,
       damageTypeOverride: overrides?.damageTypeOverride,
       extraParts: overrides?.extraParts,
       situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
@@ -1911,14 +1914,16 @@ export function App() {
                 actions={combatActions}
                 equipment={character.equipment}
                 activeEffects={character.activeEffects}
+                feats={character.feats}
                 damageTypes={activeRuleset.damageTypes}
                 advantage={advantage}
                 situationalFormula={situationalFormula}
-                critDamageMode={critDamageMode}
+                critMultiplier={critMultiplier}
                 onChangeAdvantage={setAdvantage}
                 onChangeSituational={setSituationalFormula}
-                onToggleCritDamage={() => setCritDamageMode((prev) => !prev)}
+                onChangeCritMultiplier={setCritMultiplier}
                 onToggleEffect={handleToggleEffect}
+                onToggleFeat={handleToggleFeat}
                 onRollAttack={handleRollAttack}
                 onRollDamage={handleRollDamage}
                 onRollInitiative={handleRollInitiative}

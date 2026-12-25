@@ -367,6 +367,8 @@ export interface Modifier {
   target: string;
   phase: ModifierPhase;
   formula: string;
+  /** Optional damage type for roll:damage modifiers (enables separate typed damageBreakdown) */
+  damageType?: string;
   overrideOp?: OverrideOp;
   requireTags?: string[];
   excludeTags?: string[];
@@ -789,6 +791,7 @@ export interface PipelineStep {
   applied: boolean;
   reasonIfIgnored?: string;
   dice?: DiceGroupResult[];
+  damageType?: string;
 }
 
 export interface EffectiveAttribute {

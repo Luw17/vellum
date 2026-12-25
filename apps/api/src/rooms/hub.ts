@@ -741,6 +741,7 @@ export class RoomHub {
             result = rollActionDamage(effective, character, action, {
               classCatalog: mergedCatalog,
               isCritical: msg.isCritical,
+              criticalDiceMultiplier: msg.criticalDiceMultiplier,
               damageTypeOverride: msg.damageTypeOverride,
               extraParts: msg.extraDamageParts,
               situational: msg.situational,

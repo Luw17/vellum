@@ -143,6 +143,41 @@ describe("roll engine", () => {
       { damageType: "lightning", total: 9 },
       { damageType: "fire", total: 3 },
     ]);
+
+    // Typed roll:damage Effect modifiers (e.g. Thunder Monger + Poison) separate into damageBreakdown & scale on 3x crit
+    const typedEffectDmg = rollDamage({
+      label: "Ira de Degurechaff",
+      baseFormula: "1d8 + 5",
+      damageType: "piercing",
+      tags: ["weapon", "ranged"],
+      effects: [
+        {
+          id: "thunder-monger",
+          name: "Thunder Monger",
+          source: "class:artifice",
+          enabled: true,
+          duration: { type: "permanent" },
+          modifiers: [
+            {
+              target: "roll:damage",
+              phase: "flat",
+              formula: "2d6",
+              damageType: "lightning",
+              requireTags: ["weapon"],
+            },
+          ],
+        },
+      ],
+      isCritical: true,
+      criticalDiceMultiplier: 3,
+      rng: createSequenceRng([5, 5, 5, 4, 4, 4, 4, 4, 4]),
+    });
+    // 3d8 (15) + 5 = 20 piercing; 6d6 (24) lightning; total = 44
+    expect(typedEffectDmg.total).toBe(44);
+    expect(typedEffectDmg.damageBreakdown).toEqual([
+      { damageType: "lightning", total: 24 },
+      { damageType: "piercing", total: 20 },
+    ]);
   });
 
   it("rolls skill checks and saving throws directly from EffectiveCharacter", () => {
