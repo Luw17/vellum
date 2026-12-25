@@ -201,6 +201,7 @@ const createCatalogSpellSchema = z.object({
   higherLevelDescription: z.string().max(240).optional(),
   cantripScaling: z.boolean().optional(),
   effect: z.record(z.unknown()).optional(),
+  classes: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   description: z.string().max(600).optional(),
 });
@@ -288,6 +289,8 @@ const createCatalogClassSchema = z.object({
       }),
     )
     .optional(),
+  classDice: z.array(z.record(z.unknown())).optional(),
+  collections: z.array(z.record(z.unknown())).optional(),
   features: z
     .array(
       z.object({
@@ -788,6 +791,8 @@ export function buildServer(options: BuildServerOptions = {}) {
     }
     const created = classesDb.create(user.username, {
       ...parsed.data,
+      classDice: parsed.data.classDice as never,
+      collections: parsed.data.collections as never,
       features: parsed.data.features as never,
     });
     return reply.status(201).send({ classDef: created });

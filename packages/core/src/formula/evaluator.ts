@@ -1,3 +1,4 @@
+import { expandFormulaDice } from "../class-collections.js";
 import type { DiceGroupResult, DieRoll, FormulaContext, FormulaResult } from "../types.js";
 import { type AstNode, type DiceModifierSpec, FormulaError } from "./ast.js";
 import { parseFormula } from "./parser.js";
@@ -5,6 +6,8 @@ import { type Rng, defaultRng } from "./rng.js";
 
 export interface EvaluateOptions {
   context?: FormulaContext;
+  /** Optional map of progressive class dice (expands `@die.<id>` tokens before parsing) */
+  diceVars?: Record<string, string>;
   rng?: Rng;
   /** Multiplies the number of dice rolled (e.g. 2 for D&D 5e critical hits). Defaults to 1. */
   criticalDiceMultiplier?: number;
@@ -129,7 +132,8 @@ interface EvalOutput {
 }
 
 export function evaluateFormula(expression: string, options: EvaluateOptions = {}): FormulaResult {
-  const ast = parseFormula(expression);
+  const expanded = expandFormulaDice(expression, options.diceVars);
+  const ast = parseFormula(expanded);
   const context = options.context ?? {};
   const rng = options.rng ?? defaultRng;
   const criticalDiceMultiplier = options.criticalDiceMultiplier ?? 1;

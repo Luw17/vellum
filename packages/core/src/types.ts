@@ -77,6 +77,74 @@ export interface ClassFeatureDefinition {
   effect?: Effect;
 }
 
+export interface ClassDieProgressionStep {
+  minLevel: number;
+  die: string;
+}
+
+export interface ClassDieDefinition {
+  id: string;
+  name: string;
+  defaultDie: string;
+  progression?: ClassDieProgressionStep[];
+}
+
+export interface ResolvedClassDie {
+  id: string;
+  name: string;
+  die: string;
+  baseDie: string;
+  sourceClassId?: string;
+  sourceClassName?: string;
+  isOverridden: boolean;
+}
+
+export type ClassCollectionMode = "prepare" | "pool" | "picks";
+
+export interface ClassCollectionEntry {
+  id: string;
+  name: string;
+  minClassLevel?: number;
+  requiredSubclassId?: string;
+  tags?: string[];
+  actionTime?: string;
+  duration?: string;
+  range?: string;
+  saveAttribute?: string;
+  saveSuccessEffect?: string;
+  rollFormula?: string;
+  damageType?: string;
+  isHeal?: boolean;
+  effect?: Effect;
+  alternateModeLabel?: string;
+  alternateModeDescription?: string;
+  canTargetEquipment?: boolean;
+  equipmentBonusAttack?: number;
+  equipmentBonusDamage?: number;
+  equipmentExtraDamageFormula?: string;
+  equipmentExtraDamageType?: string;
+  equipmentBonusAc?: number;
+  description?: string;
+}
+
+export interface ClassCollectionDefinition {
+  id: string;
+  name: string;
+  description?: string;
+  mode: ClassCollectionMode;
+  limitFormula?: string;
+  saveDcFormula?: string;
+  resourceId?: string;
+  entries: ClassCollectionEntry[];
+}
+
+export interface CharacterClassCollectionState {
+  knownIds: string[];
+  activeIds: string[];
+  targetEquipmentByEntryId?: Record<string, string>;
+  customEntries?: ClassCollectionEntry[];
+}
+
 export interface ClassDefinition {
   id: string;
   name: string;
@@ -91,6 +159,8 @@ export interface ClassDefinition {
   subclasses?: SubclassDefinition[];
   spellcasting?: ClassSpellcastingSpec;
   resources?: ClassResourceDefinition[];
+  classDice?: ClassDieDefinition[];
+  collections?: ClassCollectionDefinition[];
   features: ClassFeatureDefinition[];
   isSystem?: boolean;
   createdBy?: string;
@@ -399,6 +469,8 @@ export interface SpellDefinition {
   cantripScaling?: boolean;
   /** Optional buff/debuff Effect applied when cast */
   effect?: Effect;
+  /** Optional class IDs that normally learn this spell (used ONLY for filtering, never blocks) */
+  classes?: string[];
   tags: string[];
   description?: string;
 }
@@ -617,6 +689,8 @@ export interface BaseCharacter {
   raceName?: string;
   size?: RaceSize;
   raceTraits?: RaceTraitDefinition[];
+  classDiceOverrides?: Record<string, string>;
+  classCollections?: Record<string, CharacterClassCollectionState>;
   concentratingOn?: {
     spellId: string;
     spellName: string;
@@ -752,6 +826,8 @@ export interface EffectiveCharacter {
   advantageTags: string[];
   disadvantageTags: string[];
   variables: FormulaContext;
+  classDice?: ResolvedClassDie[];
+  diceVars?: Record<string, string>;
 }
 
 export interface SituationalModifier {

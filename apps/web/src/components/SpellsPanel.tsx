@@ -2,6 +2,7 @@ import {
   type BaseCharacter,
   type CatalogSpell,
   type CharacterSpell,
+  type ClassDefinition,
   type Effect,
   type EffectiveCharacter,
   type Ruleset,
@@ -24,6 +25,7 @@ interface SpellsPanelProps {
   base: BaseCharacter;
   effective: EffectiveCharacter;
   catalogSpells: CatalogSpell[];
+  classCatalog: Record<string, ClassDefinition>;
   currentUsername?: string;
   onUpdateSpellcasting: (config: SpellcastingConfig) => void;
   onAddSpell: (spell: CharacterSpell) => void;
@@ -68,6 +70,7 @@ export function SpellsPanel({
   base,
   effective,
   catalogSpells,
+  classCatalog,
   currentUsername,
   onUpdateSpellcasting,
   onAddSpell,
@@ -87,6 +90,7 @@ export function SpellsPanel({
 
   const [dbSearch, setDbSearch] = useState("");
   const [dbLevelFilter, setDbLevelFilter] = useState<number | "all" | "custom">("all");
+  const [dbClassFilter, setDbClassFilter] = useState<string>("all");
   const [castLevels, setCastLevels] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [inspectingSpell, setInspectingSpell] = useState<
@@ -119,6 +123,7 @@ export function SpellsPanel({
   const [newBuffFormula, setNewBuffFormula] = useState("2");
   const [newDescription, setNewDescription] = useState("");
   const [newTags, setNewTags] = useState("");
+  const [newClasses, setNewClasses] = useState<string[]>([]);
   const [newUseProfOnAttack, setNewUseProfOnAttack] = useState(true);
   const [newAddProfToDamage, setNewAddProfToDamage] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -242,6 +247,7 @@ export function SpellsPanel({
           parsedLevel > 0 && newHigherLevel.trim() ? newHigherLevel.trim() : undefined,
         cantripScaling: parsedLevel === 0 ? newCantripScale : undefined,
         effect,
+        classes: newClasses.length > 0 ? newClasses : undefined,
         tags: newTags
           .split(",")
           .map((t) => t.trim().toLowerCase())
@@ -254,6 +260,7 @@ export function SpellsPanel({
       setNewName("");
       setNewDescription("");
       setNewTags("");
+      setNewClasses([]);
       setRightMode("database");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Erro ao criar magia.");
@@ -356,14 +363,23 @@ export function SpellsPanel({
     })
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 
+  const myClassIds = new Set(base.classes.map((c) => c.classId));
+
   const filteredCatalog = catalogSpells
     .filter((s) => {
       if (dbLevelFilter === "custom" && s.isSystem) return false;
       if (typeof dbLevelFilter === "number" && s.level !== dbLevelFilter) return false;
+      if (dbClassFilter === "mine") {
+        if (myClassIds.size > 0 && !(s.classes ?? []).some((cid) => myClassIds.has(cid))) {
+          return false;
+        }
+      } else if (dbClassFilter !== "all") {
+        if (!(s.classes ?? []).includes(dbClassFilter)) return false;
+      }
       if (dbSearch.trim()) {
         const q = dbSearch.trim().toLowerCase();
         const hay =
-          `${s.name} ${s.description ?? ""} ${s.tags.join(" ")} ${SCHOOL_LABEL[s.school]}`.toLowerCase();
+          `${s.name} ${s.description ?? ""} ${s.tags.join(" ")} ${(s.classes ?? []).join(" ")} ${SCHOOL_LABEL[s.school]}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1049,13 +1065,32 @@ export function SpellsPanel({
 
           {rightMode === "database" ? (
             <>
-              <input
-                type="text"
-                value={dbSearch}
-                onChange={(e) => setDbSearch(e.target.value)}
-                placeholder="Pesquisar magia, escola ou tag (ex.: fogo, cura, escudo, ritual)..."
-                className="w-full rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={dbSearch}
+                  onChange={(e) => setDbSearch(e.target.value)}
+                  placeholder="Pesquisar magia, escola ou tag (ex.: fogo, cura, escudo, ritual)..."
+                  className="min-w-[12rem] flex-1 rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500"
+                />
+                <select
+                  value={dbClassFilter}
+                  onChange={(e) => setDbClassFilter(e.target.value)}
+                  aria-label="Filtrar magias por classe"
+                  title="Filtro auxiliar para encontrar magias de uma classe (nunca impede adicionar qualquer magia)"
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
+                >
+                  <option value="all">Todas as classes</option>
+                  {base.classes.length > 0 && <option value="mine">★ Minhas classes</option>}
+                  {Object.values(classCatalog)
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
 
               <div className="flex flex-wrap gap-1">
                 {(["all", 0, 1, 2, 3, 4, 5, "custom"] as const).map((lvl) => (
@@ -1397,6 +1432,39 @@ export function SpellsPanel({
                 )}
               </div>
 
+              <div className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                  Classes que costumam usar (opcional, apenas para filtro)
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {Object.values(classCatalog)
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((cls) => {
+                      const active = newClasses.includes(cls.id);
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          onClick={() =>
+                            setNewClasses((prev) =>
+                              prev.includes(cls.id)
+                                ? prev.filter((id) => id !== cls.id)
+                                : [...prev, cls.id],
+                            )
+                          }
+                          className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                            active
+                              ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                              : "bg-stone-950 text-stone-500 hover:text-stone-300"
+                          }`}
+                        >
+                          {cls.name}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+
               <input
                 type="text"
                 value={newTags}
@@ -1654,6 +1722,30 @@ export function SpellsPanel({
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-stone-800 bg-stone-900/50 px-5 py-3">
                   {liveGrimoireSpell ? (
                     <>
+                      {sp.level > 0 && (
+                        <select
+                          value={chosenLevel}
+                          onChange={(e) =>
+                            setCastLevels((prev) => ({
+                              ...prev,
+                              [sp.id]: Number.parseInt(e.target.value, 10) || sp.level,
+                            }))
+                          }
+                          aria-label="Círculo de conjuração"
+                          className="rounded-xl border border-stone-700 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-200"
+                        >
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9]
+                            .filter((l) => l >= sp.level)
+                            .map((l) => {
+                              const slot = sc.slots.find((s) => s.level === l);
+                              return (
+                                <option key={l} value={l}>
+                                  {l}º Círculo ({slot?.current ?? 0}/{slot?.max ?? 0})
+                                </option>
+                              );
+                            })}
+                        </select>
+                      )}
                       {sp.actionKind === "attack" && sp.damageFormula && (
                         <button
                           type="button"

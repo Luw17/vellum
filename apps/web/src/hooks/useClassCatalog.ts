@@ -1,6 +1,8 @@
 import type {
   ArmorType,
+  ClassCollectionDefinition,
   ClassDefinition,
+  ClassDieDefinition,
   ClassFeatureDefinition,
   ClassResourceDefinition,
   ClassSpellcastingSpec,
@@ -21,6 +23,8 @@ export interface CreateCustomClassPayload {
   subclasses?: SubclassDefinition[];
   spellcasting?: ClassSpellcastingSpec;
   resources?: ClassResourceDefinition[];
+  classDice?: ClassDieDefinition[];
+  collections?: ClassCollectionDefinition[];
   features: ClassFeatureDefinition[];
 }
 

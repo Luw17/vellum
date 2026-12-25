@@ -3,6 +3,7 @@ import {
   type AdvantageMode,
   type BaseCharacter,
   type CatalogRace,
+  type CharacterClassCollectionState,
   type CharacterFeat,
   type CharacterNote,
   type CharacterProficiencies,
@@ -30,6 +31,7 @@ import {
   createDemoCharacter,
   evaluateFormula,
   fixedHitDieGain,
+  getAvailableClassCollections,
   restoreSpellSlotsOnRest,
   rollActionAttack,
   rollActionDamage,
@@ -51,6 +53,8 @@ import { ArmorCatalogSection } from "./components/ArmorCatalogSection.js";
 import { BuffsPanel } from "./components/BuffsPanel.js";
 import { CampaignHub } from "./components/CampaignHub.js";
 import { CampaignSettingsPanel } from "./components/CampaignSettingsPanel.js";
+import { ClassCollectionsPanel } from "./components/ClassCollectionsPanel.js";
+import { ClassDiceModal } from "./components/ClassDiceModal.js";
 import { ClassesPanel } from "./components/ClassesPanel.js";
 import { CombatPanel } from "./components/CombatPanel.js";
 import { FeatsPanel } from "./components/FeatsPanel.js";
@@ -105,11 +109,12 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<MainTab>("sheet");
   const [sheetSubTab, setSheetSubTab] = useState<
-    "core" | "classes" | "race" | "feats" | "proficiencies"
+    "core" | "classes" | "collections" | "race" | "feats" | "proficiencies"
   >("core");
   const [equipSubTab, setEquipSubTab] = useState<"gear" | "bag" | "companions" | "notes">("gear");
   const [campaignSettingsOpen, setCampaignSettingsOpen] = useState(false);
   const [hpModalOpen, setHpModalOpen] = useState(false);
+  const [classDiceModalOpen, setClassDiceModalOpen] = useState(false);
   const [feedDrawerOpen, setFeedDrawerOpen] = useState(false);
 
   // Quick onboarding form when logged in with 0 characters in the active campaign
@@ -309,7 +314,14 @@ export function App() {
     [character, effectiveCatalog],
   );
 
-  const combatActions = useMemo(() => collectCharacterActions(character), [character]);
+  const combatActions = useMemo(
+    () => collectCharacterActions(character, effectiveCatalog),
+    [character, effectiveCatalog],
+  );
+  const availableCollections = useMemo(
+    () => getAvailableClassCollections(character, effectiveCatalog),
+    [character, effectiveCatalog],
+  );
 
   const activeBuffCount = character.activeEffects.filter((e) => e.enabled).length;
 
@@ -479,7 +491,10 @@ export function App() {
       });
       return;
     }
-    const evaluated = evaluateFormula(item.rollFormula, { context: effective.variables });
+    const evaluated = evaluateFormula(item.rollFormula, {
+      context: effective.variables,
+      diceVars: effective.diceVars,
+    });
     pushLocalRoll(
       item.name,
       {
@@ -1233,7 +1248,10 @@ export function App() {
       return;
     }
 
-    const evaluated = evaluateFormula(expression, { context: effective.variables });
+    const evaluated = evaluateFormula(expression, {
+      context: effective.variables,
+      diceVars: effective.diceVars,
+    });
     pushLocalRoll("Rolagem Livre", {
       total: Math.floor(evaluated.total),
       expression: evaluated.expression,
@@ -1253,6 +1271,83 @@ export function App() {
       isCritical: false,
       isFumble: false,
     });
+  };
+
+  const handleUpdateClassCollection = (
+    collectionId: string,
+    nextState: CharacterClassCollectionState,
+  ) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      classCollections: {
+        ...(prev.classCollections ?? {}),
+        [collectionId]: nextState,
+      },
+    }));
+  };
+
+  const handleRollCollectionEntry = (
+    title: string,
+    formula: string,
+    subtitle: string,
+    resourceId?: string,
+  ) => {
+    if (resourceId) {
+      const res = character.resources.find((r) => r.id === resourceId);
+      if (res && res.current > 0) {
+        handleToggleResourcePip(resourceId, res.current - 1);
+      }
+    }
+    hapticTap();
+    if (room.isConnected) {
+      room.sendRollRequest({
+        characterId: character.id,
+        kind: "formula",
+        expression: formula,
+        title,
+        subtitle,
+        hidden: isGmInSession && hiddenRollMode,
+      });
+      return;
+    }
+    const evaluated = evaluateFormula(formula, {
+      context: effective.variables,
+      diceVars: effective.diceVars,
+    });
+    pushLocalRoll(
+      title,
+      {
+        total: Math.floor(evaluated.total),
+        expression: evaluated.expression,
+        tags: ["collection"],
+        dice: evaluated.dice,
+        steps: [
+          {
+            source: "collection",
+            label: evaluated.resolvedExpression,
+            phase: "base",
+            formula: evaluated.expression,
+            value: evaluated.total,
+            applied: true,
+            dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
+          },
+        ],
+        isCritical: false,
+        isFumble: false,
+      },
+      subtitle,
+    );
+  };
+
+  const handleUpdateClassDiceOverrides = (next: Record<string, string>) => {
+    updateCharacterAndSync((prev) => ({
+      ...prev,
+      classDiceOverrides: next,
+    }));
+  };
+
+  const handleRollClassDie = (name: string, die: string) => {
+    handleRollCollectionEntry(name, die, "Dado de Classe");
   };
 
   const lastRoll = feed.find((item) => item.kind === "roll");
@@ -1678,6 +1773,34 @@ export function App() {
                   >
                     <span>Proficiências & Ferramentas</span>
                   </button>
+                  {availableCollections.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSheetSubTab("collections")}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                        sheetSubTab === "collections"
+                          ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                          : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                      }`}
+                    >
+                      <span>Coleções de Classe</span>
+                      <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        {availableCollections.length}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setClassDiceModalOpen(true)}
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900/70 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:border-amber-500/40"
+                  >
+                    <span>🎲 Dados de Classe</span>
+                    {(effective.classDice ?? []).length > 0 && (
+                      <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px]">
+                        {(effective.classDice ?? []).length}
+                      </span>
+                    )}
+                  </button>
                 </div>
 
                 {sheetSubTab === "core" ? (
@@ -1708,6 +1831,15 @@ export function App() {
                     onSelectSubclass={handleSelectSubclass}
                     onCreateCatalogClass={classCatalog.createClass}
                     onDeleteCatalogClass={classCatalog.deleteClass}
+                  />
+                ) : sheetSubTab === "collections" ? (
+                  <ClassCollectionsPanel
+                    base={character}
+                    effective={effective}
+                    classCatalog={effectiveCatalog}
+                    onUpdateCollectionState={handleUpdateClassCollection}
+                    onRollEntry={handleRollCollectionEntry}
+                    onOpenClassDiceModal={() => setClassDiceModalOpen(true)}
                   />
                 ) : sheetSubTab === "race" ? (
                   <RacesPanel
@@ -1844,6 +1976,7 @@ export function App() {
                 base={character}
                 effective={effective}
                 catalogSpells={spellCatalog.spells}
+                classCatalog={effectiveCatalog}
                 currentUsername={auth.user?.username}
                 onUpdateSpellcasting={handleUpdateSpellcasting}
                 onAddSpell={handleAddSpell}
@@ -1951,7 +2084,9 @@ export function App() {
                   <RollFeedPanel
                     entries={feed}
                     isRoomConnected={room.isConnected}
+                    isGmInSession={isGmInSession}
                     hiddenRollMode={hiddenRollMode}
+                    onToggleHiddenRoll={() => setHiddenRollMode((prev) => !prev)}
                     onRollFormula={handleRollCustomFormula}
                     onSendChat={room.sendChatMessage}
                     onClearFeed={() => setFeed([])}
@@ -1960,6 +2095,15 @@ export function App() {
               </aside>
             </div>
           )}
+
+          <ClassDiceModal
+            open={classDiceModalOpen}
+            classDice={effective.classDice ?? []}
+            overrides={character.classDiceOverrides ?? {}}
+            onClose={() => setClassDiceModalOpen(false)}
+            onUpdateOverrides={handleUpdateClassDiceOverrides}
+            onRollDie={handleRollClassDie}
+          />
 
           {/* Mobile Bottom Navigation Bar */}
           <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-800 bg-stone-950/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">

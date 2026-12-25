@@ -641,7 +641,10 @@ export class RoomHub {
             this.send(conn.socket, { type: "error", message: "Fórmula vazia." });
             return;
           }
-          const evaluated = evaluateFormula(expr, { context: effective?.variables });
+          const evaluated = evaluateFormula(expr, {
+            context: effective?.variables,
+            diceVars: effective?.diceVars,
+          });
           title = msg.title?.trim() || (hidden ? "Rolagem Oculta" : "Rolagem Livre");
           subtitle = msg.subtitle?.trim() || undefined;
           result = {
@@ -673,7 +676,9 @@ export class RoomHub {
           }
 
           if (msg.kind === "action_attack") {
-            const action = collectCharacterActions(character).find((a) => a.id === msg.targetId);
+            const action = collectCharacterActions(character, mergedCatalog).find(
+              (a) => a.id === msg.targetId,
+            );
             if (!action) {
               this.send(conn.socket, { type: "error", message: "Ação não encontrada." });
               return;
@@ -685,7 +690,9 @@ export class RoomHub {
               situational: msg.situational,
             });
           } else if (msg.kind === "action_damage") {
-            const action = collectCharacterActions(character).find((a) => a.id === msg.targetId);
+            const action = collectCharacterActions(character, mergedCatalog).find(
+              (a) => a.id === msg.targetId,
+            );
             if (!action) {
               this.send(conn.socket, { type: "error", message: "Ação não encontrada." });
               return;

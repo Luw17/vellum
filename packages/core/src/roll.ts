@@ -123,6 +123,7 @@ export interface DamageRollInput {
   tags?: string[];
   effects?: Effect[];
   context?: FormulaContext;
+  diceVars?: Record<string, string>;
   isCritical?: boolean;
   criticalDiceMultiplier?: number;
   targetDefense?: EffectiveDamageDefense;
@@ -143,6 +144,7 @@ export function rollDamage(input: DamageRollInput): RollResult {
     tags,
     effects: input.effects,
     context: input.context,
+    diceVars: input.diceVars,
     rng,
     criticalDiceMultiplier: critMult,
   });
@@ -154,6 +156,7 @@ export function rollDamage(input: DamageRollInput): RollResult {
   if (input.situational?.formula && input.situational.formula.trim() !== "") {
     const sitEval = evaluateFormula(input.situational.formula, {
       context: input.context,
+      diceVars: input.diceVars,
       rng,
       criticalDiceMultiplier: 1,
     });
@@ -361,6 +364,7 @@ export function rollActionDamage(
     tags: action.tags,
     effects,
     context: effective.variables,
+    diceVars: effective.diceVars,
     isCritical: options.isCritical,
     criticalDiceMultiplier: options.criticalDiceMultiplier,
     targetDefense: options.targetDefense,

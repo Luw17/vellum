@@ -288,6 +288,7 @@ const MCP_TOOLS = [
         higherLevelFormula: { type: "string" },
         cantripScaling: { type: "boolean" },
         effect: { type: "object" },
+        classes: { type: "array", items: { type: "string" } },
         tags: { type: "array", items: { type: "string" } },
         description: { type: "string" },
       },
@@ -400,6 +401,8 @@ const MCP_TOOLS = [
         subclasses: { type: "array", items: { type: "object" } },
         spellcasting: { type: "object" },
         resources: { type: "array", items: { type: "object" } },
+        classDice: { type: "array", items: { type: "object" } },
+        collections: { type: "array", items: { type: "object" } },
         features: { type: "array", items: { type: "object" } },
       },
       required: ["name", "hitDie"],
@@ -774,7 +777,10 @@ export function handleMcpRequest(
               classCatalog: mergedClassCatalog,
             })
           : undefined;
-        const rolled = evaluateFormula(expr, { context: eff?.variables });
+        const rolled = evaluateFormula(expr, {
+          context: eff?.variables,
+          diceVars: eff?.diceVars,
+        });
         return { jsonrpc: "2.0", id, result: toolResult(rolled) };
       }
 
@@ -930,6 +936,7 @@ export function handleMcpRequest(
           cantripScaling:
             typeof args.cantripScaling === "boolean" ? args.cantripScaling : undefined,
           effect: args.effect as never,
+          classes: Array.isArray(args.classes) ? (args.classes as string[]) : undefined,
           tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
           description: typeof args.description === "string" ? args.description : undefined,
         });
@@ -1168,6 +1175,8 @@ export function handleMcpRequest(
           subclasses: args.subclasses as never,
           spellcasting: args.spellcasting as never,
           resources: args.resources as never,
+          classDice: args.classDice as never,
+          collections: args.collections as never,
           features: Array.isArray(args.features) ? (args.features as never) : [],
         });
         return { jsonrpc: "2.0", id, result: toolResult({ classDef }) };

@@ -4,6 +4,7 @@ export * from "./types.js";
 export * from "./hp.js";
 export * from "./rest.js";
 export * from "./currency.js";
+export * from "./class-collections.js";
 export * from "./presets/dnd5e.js";
 export * from "./presets/armors.js";
 export * from "./presets/weapons.js";

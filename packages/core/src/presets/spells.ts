@@ -95,6 +95,7 @@ export function catalogSpellToCharacterSpell(
     effect: catalogSpell.effect
       ? (JSON.parse(JSON.stringify(catalogSpell.effect)) as Effect)
       : undefined,
+    classes: catalogSpell.classes ? [...catalogSpell.classes] : undefined,
     tags: [...catalogSpell.tags],
     description: catalogSpell.description,
     prepared: options.prepared ?? true,
@@ -302,6 +303,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageFormula: "1d10",
     damageType: "fire",
     cantripScaling: true,
+    classes: ["wizard", "sorcerer"],
     tags: ["cantrip", "fire", "ranged"],
     description:
       "Arremessa um feixe de fogo. Escala para 2d10 (nv 5), 3d10 (nv 11) e 4d10 (nv 17).",
@@ -321,6 +323,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageFormula: "1d10",
     damageType: "force",
     cantripScaling: true,
+    classes: ["warlock"],
     tags: ["cantrip", "force", "ranged"],
     description:
       "Feixe de energia crepitante (1d10 energia). Ganha feixes extras nos níveis 5, 11 e 17.",
@@ -342,6 +345,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageFormula: "1d8",
     damageType: "radiant",
     cantripScaling: true,
+    classes: ["cleric"],
     higherLevelDescription: "O dano aumenta em 1d8 nos níveis 5 (2d8), 11 (3d8) e 17 (4d8).",
     tags: ["cantrip", "radiant"],
     description:
@@ -362,6 +366,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageFormula: "1d8",
     damageType: "necrotic",
     cantripScaling: true,
+    classes: ["wizard", "sorcerer", "warlock"],
     tags: ["cantrip", "necrotic", "ranged"],
     description:
       "Mão espectral causa dano necrótico e impede o alvo de recuperar PV até seu próximo turno.",
@@ -386,6 +391,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
       duration: { type: "concentration" },
       modifiers: [{ target: "roll:check", phase: "flat", formula: "1d4" }],
     },
+    classes: ["cleric", "druid"],
     tags: ["cantrip", "buff", "support"],
     description: "Adiciona +1d4 em um teste de habilidade enquanto concentrado.",
   }),
@@ -406,6 +412,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageFormula: "3d4 + 3",
     damageType: "force",
     higherLevelFormula: "1d4 + 1",
+    classes: ["wizard", "sorcerer"],
     tags: ["force", "auto_hit"],
     description:
       "3 dardos de energia que acertam automaticamente (1d4+1 cada). +1 dardo por círculo acima do 1º.",
@@ -428,6 +435,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageType: "fire",
     higherLevelFormula: "1d6",
     higherLevelDescription: "Aumenta o dano em +1d6 para cada círculo acima do 1º.",
+    classes: ["wizard", "sorcerer"],
     tags: ["fire", "aoe"],
     description:
       "Uma fina folha de chamas irrompe dos seus dedos estendidos em um cone de 4,5 metros. Cada criatura na área faz uma Salvaguarda de Destreza: sofre 3d6 de dano de fogo em falha ou metade em sucesso. Incendeia objetos inflamáveis não vestidos/carregados.",
@@ -446,6 +454,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     actionKind: "heal",
     healFormula: "1d8 + @spell.mod",
     higherLevelFormula: "1d8",
+    classes: ["bard", "cleric", "druid", "paladin", "ranger"],
     tags: ["healing", "support"],
     description:
       "Recupera 1d8 + modificador de conjuração PV ao tocar uma criatura. +1d8 por círculo acima do 1º.",
@@ -464,6 +473,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     actionKind: "heal",
     healFormula: "1d4 + @spell.mod",
     higherLevelFormula: "1d4",
+    classes: ["bard", "cleric", "druid"],
     tags: ["healing", "bonus_action", "support"],
     description:
       "Cura à distância como ação bônus (1d4 + mod. conjuração). +1d4 por círculo acima do 1º.",
@@ -488,6 +498,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
       duration: { type: "rounds", remaining: 1 },
       modifiers: [{ target: "combat:ac", phase: "flat", formula: "5" }],
     },
+    classes: ["wizard", "sorcerer"],
     tags: ["defense", "reaction"],
     description:
       "Reação ao ser atingido: concede +5 na CA até o início do seu próximo turno e bloqueia Mísseis Mágicos.",
@@ -513,6 +524,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
       duration: { type: "scene" },
       modifiers: [{ target: "combat:ac", phase: "base", formula: "13 + @dex.mod" }],
     },
+    classes: ["wizard", "sorcerer"],
     tags: ["defense"],
     description:
       "Define sua CA base como 13 + modificador de Destreza por 8 horas (sem usar armadura).",
@@ -541,6 +553,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
         { target: "roll:save", phase: "flat", formula: "1d4" },
       ],
     },
+    classes: ["cleric", "paladin"],
     tags: ["buff", "support"],
     description: "Até 3 criaturas somam +1d4 em todas as jogadas de ataque e salvaguardas.",
   }),
@@ -571,6 +584,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
         },
       ],
     },
+    classes: ["ranger"],
     tags: ["buff", "bonus_action", "damage"],
     description:
       "Causa +1d6 de dano extra sempre que acertar o alvo marcado com um ataque de arma.",
@@ -587,6 +601,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     ritual: true,
     components: ["V", "S"],
     actionKind: "utility",
+    classes: ["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "wizard"],
     tags: ["ritual", "utility"],
     description:
       "Sente a presença de magia a até 9 metros e identifica sua escola (pode ser lançada como Ritual).",
@@ -607,6 +622,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     actionKind: "attack",
     damageFormula: "2d6",
     damageType: "fire",
+    classes: ["wizard", "sorcerer"],
     tags: ["fire", "ranged"],
     description:
       "Cria 3 raios de fogo (role ataque separado por raio, 2d6 de dano de fogo cada). +1 raio por círculo acima do 2º.",
@@ -623,6 +639,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     ritual: false,
     components: ["V"],
     actionKind: "utility",
+    classes: ["sorcerer", "warlock", "wizard"],
     tags: ["teleport", "bonus_action", "mobility"],
     description: "Teleporta-se até 9 metros para um espaço desocupado que você possa ver.",
   }),
@@ -640,6 +657,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     materialDescription: "um pequeno pedaço reto de ferro",
     actionKind: "save",
     saveAttribute: "wis",
+    classes: ["bard", "cleric", "druid", "sorcerer", "warlock", "wizard"],
     tags: ["control", "paralyzed"],
     description:
       "Um humanoide faz Salvaguarda de SAB ou fica Paralisado. +1 alvo por círculo acima do 2º.",
@@ -659,6 +677,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageFormula: "1d8 + @spell.mod",
     damageType: "force",
     higherLevelFormula: "1d8",
+    classes: ["cleric"],
     tags: ["force", "bonus_action"],
     description:
       "Cria uma arma espectral flutuante sem exigir concentração (1d8 + mod. conjuração de energia).",
@@ -684,6 +703,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageType: "fire",
     higherLevelFormula: "1d6",
     higherLevelDescription: "Aumenta o dano em +1d6 para cada círculo acima do 3º.",
+    classes: ["wizard", "sorcerer"],
     tags: ["fire", "aoe"],
     description:
       "Um raio brilhante parte do seu dedo até um ponto escolhido no alcance e explode em uma esfera de 6 metros de raio. Cada criatura na área faz uma Salvaguarda de Destreza, sofrendo 8d6 de dano de fogo em falha ou metade em sucesso. O fogo contorna esquinas e incendeia objetos inflamáveis não vestidos/carregados.",
@@ -707,6 +727,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageType: "lightning",
     higherLevelFormula: "1d6",
     higherLevelDescription: "Aumenta o dano em +1d6 para cada círculo acima do 3º.",
+    classes: ["wizard", "sorcerer"],
     tags: ["lightning", "aoe"],
     description:
       "Um relâmpago forma uma linha de 30 metros de comprimento e 1,5 metro de largura a partir de você. Cada criatura na linha faz uma Salvaguarda de Destreza, sofrendo 8d6 de dano elétrico em falha ou metade em sucesso.",
@@ -723,6 +744,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     ritual: false,
     components: ["S"],
     actionKind: "utility",
+    classes: ["sorcerer", "warlock", "wizard"],
     tags: ["reaction", "control"],
     description:
       "Interrompe uma criatura conjurando magia (automático até o círculo gasto; teste de atributo se superior).",
@@ -752,6 +774,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
       ],
       advantageTags: ["save:dex"],
     },
+    classes: ["sorcerer", "wizard"],
     tags: ["buff", "mobility", "defense"],
     description:
       "Dobra o deslocamento, concede +2 CA, Vantagem em Salvaguardas de DES e 1 ação adicional por turno.",
@@ -775,6 +798,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageFormula: "5d8",
     damageType: "fire",
     higherLevelFormula: "1d8",
+    classes: ["druid", "sorcerer", "wizard"],
     tags: ["fire", "aoe", "control"],
     description:
       "Ergue uma parede de chamas que causa 5d8 de fogo (Salv. DES). +1d8 por círculo acima do 4º.",
@@ -798,6 +822,7 @@ export const DND5E_STANDARD_SPELLS: CatalogSpell[] = [
     damageType: "cold",
     higherLevelFormula: "1d8",
     higherLevelDescription: "Aumenta o dano em +1d8 para cada círculo acima do 5º.",
+    classes: ["sorcerer", "wizard"],
     tags: ["cold", "aoe"],
     description:
       "Uma rajada de ar gélido irrompe das suas mãos em um cone de 18 metros. Cada criatura na área faz uma Salvaguarda de Constituição, sofrendo 8d8 de dano de frio em falha ou metade em sucesso. Criaturas mortas por esta magia tornam-se estátuas congeladas.",

@@ -1,3 +1,4 @@
+import { collectActiveCollectionEffects, resolveClassDice } from "./class-collections.js";
 import { evaluateFormula } from "./formula/evaluator.js";
 import { computeBaseHpFromProgression } from "./hp.js";
 import { runModifierPipeline } from "./pipeline.js";
@@ -68,7 +69,10 @@ export function collectCharacterEffects(
     collected.push({ ...feat.effect, enabled: true });
   }
 
-  // 5. Active buffs / debuffs / toggleable features
+  // 5. Effects from active Class Collection entries (Infusions, Bioaprimoramentos, Invocations, etc.)
+  collected.push(...collectActiveCollectionEffects(base, classCatalog));
+
+  // 6. Active buffs / debuffs / toggleable features
   collected.push(...base.activeEffects);
 
   return collected;
@@ -412,6 +416,8 @@ export function computeEffectiveCharacter(
     };
   }
 
+  const resolvedDice = resolveClassDice(base, options.classCatalog);
+
   return {
     id: base.id,
     name: base.name,
@@ -447,5 +453,7 @@ export function computeEffectiveCharacter(
     advantageTags: Array.from(advantageTagSet),
     disadvantageTags: Array.from(disadvantageTagSet),
     variables,
+    classDice: resolvedDice.list,
+    diceVars: resolvedDice.vars,
   };
 }

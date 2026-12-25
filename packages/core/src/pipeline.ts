@@ -17,6 +17,7 @@ export interface PipelineInput {
   tags?: string[];
   effects?: Effect[];
   context?: FormulaContext;
+  diceVars?: Record<string, string>;
   rng?: Rng;
   criticalDiceMultiplier?: number;
   criticalThreshold?: number;
@@ -121,6 +122,7 @@ export function runModifierPipeline(input: PipelineInput): PipelineOutput {
 
     return evaluateFormula(candidate.modifier.formula, {
       context: ctx,
+      diceVars: input.diceVars,
       rng,
       criticalDiceMultiplier: applyCritDice ? criticalDiceMultiplier : 1,
       criticalThreshold,
@@ -130,6 +132,7 @@ export function runModifierPipeline(input: PipelineInput): PipelineOutput {
   // Phase 1: BASE
   const defaultBaseEval = evaluateFormula(input.baseFormula, {
     context: baseContext,
+    diceVars: input.diceVars,
     rng,
     criticalDiceMultiplier,
     criticalThreshold,

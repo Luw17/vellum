@@ -30,6 +30,7 @@ export interface CreateCustomSpellPayload {
   higherLevelDescription?: string;
   cantripScaling?: boolean;
   effect?: Effect;
+  classes?: string[];
   tags?: string[];
   description?: string;
 }

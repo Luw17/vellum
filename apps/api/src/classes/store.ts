@@ -3,7 +3,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   type ArmorType,
+  type ClassCollectionDefinition,
   type ClassDefinition,
+  type ClassDieDefinition,
   type ClassFeatureDefinition,
   type ClassResourceDefinition,
   type ClassSpellcastingSpec,
@@ -24,6 +26,8 @@ export interface CreateCatalogClassInput {
   subclasses?: SubclassDefinition[];
   spellcasting?: ClassSpellcastingSpec;
   resources?: ClassResourceDefinition[];
+  classDice?: ClassDieDefinition[];
+  collections?: ClassCollectionDefinition[];
   features: ClassFeatureDefinition[];
 }
 
@@ -116,6 +120,8 @@ export class ClassDatabaseStore {
       subclasses: input.subclasses?.length ? input.subclasses : undefined,
       spellcasting: input.spellcasting,
       resources: input.resources?.length ? input.resources : undefined,
+      classDice: input.classDice?.length ? input.classDice : undefined,
+      collections: input.collections?.length ? input.collections : undefined,
       features: input.features,
       isSystem: false,
       createdBy,

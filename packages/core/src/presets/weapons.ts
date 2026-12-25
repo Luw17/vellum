@@ -1,8 +1,13 @@
+import {
+  type EquipmentEnhancementSummary,
+  getEquipmentEnhancements,
+} from "../class-collections.js";
 import type {
   ActionDefinition,
   BaseCharacter,
   CatalogItem,
   CharacterProficiencies,
+  ClassDefinition,
   EquipmentItem,
   ItemRarity,
   WeaponSpec,
@@ -18,6 +23,7 @@ const SYSTEM_DATE = "2026-01-01T00:00:00.000Z";
 export function weaponToActionDefinition(
   item: EquipmentItem,
   proficiencies?: CharacterProficiencies,
+  enhancements?: EquipmentEnhancementSummary,
 ): ActionDefinition | null {
   const w = item.weapon;
   if (!w) return null;
@@ -36,17 +42,24 @@ export function weaponToActionDefinition(
     abilityExpr = "@str.mod";
   }
 
-  const magic = w.magicBonus ?? 0;
+  const magicAtk = (w.magicBonus ?? 0) + (enhancements?.attackBonus ?? 0);
+  const magicDmg = (w.magicBonus ?? 0) + (enhancements?.damageBonus ?? 0);
   const proficient = isProficientWithWeapon(w, item.name, proficiencies);
 
   const attackParts = [abilityExpr];
   if (proficient) attackParts.push("@pb");
-  if (magic !== 0) attackParts.push(String(magic));
+  if (magicAtk !== 0) attackParts.push(String(magicAtk));
 
   const damageParts = [w.damageFormula, abilityExpr];
-  if (magic !== 0) damageParts.push(String(magic));
+  if (magicDmg !== 0) damageParts.push(String(magicDmg));
   if (w.extraDamageFormula?.trim()) {
     damageParts.push(w.extraDamageFormula.trim());
+  }
+  const extraTypes: string[] = [];
+  if (w.extraDamageType) extraTypes.push(w.extraDamageType);
+  for (const part of enhancements?.extraDamageParts ?? []) {
+    damageParts.push(part.formula);
+    if (part.damageType) extraTypes.push(part.damageType);
   }
 
   const tags = new Set<string>([
@@ -58,13 +71,16 @@ export function weaponToActionDefinition(
     ...(item.tags ?? []),
   ]);
 
-  const damageTypeLabel = w.extraDamageType
-    ? `${w.damageType} + ${w.extraDamageType}`
-    : w.damageType;
+  const damageTypeLabel =
+    extraTypes.length > 0 ? `${w.damageType} + ${extraTypes.join(" + ")}` : w.damageType;
+  const suffix =
+    enhancements && enhancements.sourceNames.length > 0
+      ? ` [${enhancements.sourceNames.join(", ")}]`
+      : "";
 
   return {
     id: `weapon:${item.id}`,
-    name: item.name,
+    name: `${item.name}${suffix}`,
     kind: "attack",
     tags: Array.from(tags),
     attackBonusFormula: attackParts.join(" + "),
@@ -78,14 +94,18 @@ export function weaponToActionDefinition(
 /**
  * Merges equipped weapon actions (auto-generated) with custom character.actions.
  */
-export function collectCharacterActions(base: BaseCharacter): ActionDefinition[] {
+export function collectCharacterActions(
+  base: BaseCharacter,
+  classCatalog?: Record<string, ClassDefinition>,
+): ActionDefinition[] {
   const actions: ActionDefinition[] = [];
   const seenIds = new Set<string>();
 
   for (const item of base.equipment ?? []) {
     if (!item.equipped || !item.weapon) continue;
     if (item.requiresAttunement && !item.attuned) continue;
-    const action = weaponToActionDefinition(item, base.proficiencies);
+    const enh = getEquipmentEnhancements(base, item.id, classCatalog);
+    const action = weaponToActionDefinition(item, base.proficiencies, enh);
     if (action && !seenIds.has(action.id)) {
       actions.push(action);
       seenIds.add(action.id);

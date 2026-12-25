@@ -4,7 +4,9 @@ import type { RollFeedEntry } from "../types.js";
 interface RollFeedPanelProps {
   entries: RollFeedEntry[];
   isRoomConnected: boolean;
+  isGmInSession?: boolean;
   hiddenRollMode: boolean;
+  onToggleHiddenRoll?: () => void;
   onRollFormula: (expression: string) => void;
   onSendChat: (message: string) => void;
   onClearFeed: () => void;
@@ -13,7 +15,9 @@ interface RollFeedPanelProps {
 export function RollFeedPanel({
   entries,
   isRoomConnected,
+  isGmInSession = false,
   hiddenRollMode,
+  onToggleHiddenRoll,
   onRollFormula,
   onSendChat,
   onClearFeed,
@@ -57,10 +61,25 @@ export function RollFeedPanel({
           <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
             {isRoomConnected ? "Sala / Feed" : "Feed Local"} ({entries.length})
           </h2>
-          {hiddenRollMode && (
-            <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
-              🔒 Oculto
-            </span>
+          {isGmInSession && isRoomConnected && onToggleHiddenRoll ? (
+            <button
+              type="button"
+              onClick={onToggleHiddenRoll}
+              title="Alternar rolagem oculta (visível apenas para Mestres na sala)"
+              className={`rounded-lg px-2 py-0.5 text-[10px] font-bold transition ${
+                hiddenRollMode
+                  ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50"
+                  : "bg-stone-900 text-stone-400 hover:text-stone-200"
+              }`}
+            >
+              {hiddenRollMode ? "🔒 Oculta ON" : "🔓 Pública"}
+            </button>
+          ) : (
+            hiddenRollMode && (
+              <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+                🔒 Oculto
+              </span>
+            )
           )}
         </div>
         {entries.length > 0 && !isRoomConnected && (

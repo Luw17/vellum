@@ -22,13 +22,18 @@ export interface CreateCatalogSpellInput {
   components: SpellComponent[];
   materialDescription?: string;
   actionKind: SpellActionKind;
+  useProficiencyOnAttack?: boolean;
+  addProficiencyToDamage?: boolean;
   damageFormula?: string;
   damageType?: string;
   healFormula?: string;
   saveAttribute?: string;
+  saveSuccessEffect?: string;
   higherLevelFormula?: string;
+  higherLevelDescription?: string;
   cantripScaling?: boolean;
   effect?: Effect;
+  classes?: string[];
   tags?: string[];
   description?: string;
 }
@@ -122,13 +127,18 @@ export class SpellDatabaseStore {
       components: input.components.length > 0 ? input.components : ["V", "S"],
       materialDescription: input.materialDescription?.trim() || undefined,
       actionKind: input.actionKind,
+      useProficiencyOnAttack: input.useProficiencyOnAttack,
+      addProficiencyToDamage: input.addProficiencyToDamage,
       damageFormula: input.damageFormula?.trim() || undefined,
       damageType: input.damageType?.trim() || undefined,
       healFormula: input.healFormula?.trim() || undefined,
       saveAttribute: input.saveAttribute?.trim() || undefined,
+      saveSuccessEffect: input.saveSuccessEffect?.trim() || undefined,
       higherLevelFormula: input.higherLevelFormula?.trim() || undefined,
+      higherLevelDescription: input.higherLevelDescription?.trim() || undefined,
       cantripScaling: input.level === 0 ? Boolean(input.cantripScaling) : undefined,
       effect: input.effect,
+      classes: input.classes?.length ? input.classes : undefined,
       tags,
       description: input.description?.trim() || undefined,
       isSystem: false,

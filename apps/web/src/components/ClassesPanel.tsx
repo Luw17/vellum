@@ -68,6 +68,11 @@ export function ClassesPanel({
   const [newFeatTarget, setNewFeatTarget] = useState("combat:ac");
   const [newFeatFormula, setNewFeatFormula] = useState("1");
   const [newSubName, setNewSubName] = useState("");
+  const [newDieName, setNewDieName] = useState("");
+  const [newDieDefault, setNewDieDefault] = useState("1d6");
+  const [newColName, setNewColName] = useState("");
+  const [newColLimit, setNewColLimit] = useState("1 + @pb");
+  const [newColDc, setNewColDc] = useState("8 + @pb + @int.mod");
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -152,6 +157,33 @@ export function ClassesPanel({
               }
             : undefined,
         resources,
+        classDice: newDieName.trim()
+          ? [
+              {
+                id:
+                  newDieName
+                    .trim()
+                    .toLowerCase()
+                    .normalize("NFD")
+                    .replace(/\p{Diacritic}/gu, "")
+                    .replace(/[^a-z0-9]+/g, "_") || `die_${Date.now().toString(36)}`,
+                name: newDieName.trim(),
+                defaultDie: newDieDefault.trim() || "1d6",
+              },
+            ]
+          : undefined,
+        collections: newColName.trim()
+          ? [
+              {
+                id: `col_${Date.now().toString(36)}`,
+                name: newColName.trim(),
+                mode: "prepare",
+                limitFormula: newColLimit.trim() || undefined,
+                saveDcFormula: newColDc.trim() || undefined,
+                entries: [],
+              },
+            ]
+          : undefined,
         features,
       });
 
@@ -162,6 +194,8 @@ export function ClassesPanel({
       setNewResName("");
       setNewFeatName("");
       setNewSubName("");
+      setNewDieName("");
+      setNewColName("");
       setRightMode("database");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Erro ao criar classe.");
@@ -651,6 +685,47 @@ export function ClassesPanel({
                 placeholder="Nome de uma subclasse inicial (opcional)"
                 className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
               />
+
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={newDieName}
+                  onChange={(e) => setNewDieName(e.target.value)}
+                  placeholder="Dado de classe (opcional, ex.: Hemólise)"
+                  className="col-span-2 rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-100"
+                />
+                <input
+                  type="text"
+                  value={newDieDefault}
+                  onChange={(e) => setNewDieDefault(e.target.value)}
+                  placeholder="1d6"
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-amber-300"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={newColName}
+                  onChange={(e) => setNewColName(e.target.value)}
+                  placeholder="Coleção (opcional, ex.: Petiscos, Infusões)"
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-100"
+                />
+                <input
+                  type="text"
+                  value={newColLimit}
+                  onChange={(e) => setNewColLimit(e.target.value)}
+                  placeholder="Ref. limite (1 + @pb)"
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
+                />
+                <input
+                  type="text"
+                  value={newColDc}
+                  onChange={(e) => setNewColDc(e.target.value)}
+                  placeholder="CD (8 + @pb + @int.mod)"
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 font-mono text-xs text-stone-100"
+                />
+              </div>
 
               <textarea
                 rows={2}

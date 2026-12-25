@@ -200,6 +200,25 @@ export const DND5E_STANDARD_CLASSES: Record<string, ClassDefinition> = {
         description: "Mãos Rápidas e mobilidade superior em escalada e saltos.",
       },
     ],
+    classDice: [
+      {
+        id: "sneak_attack",
+        name: "Ataque Furtivo",
+        defaultDie: "1d6",
+        progression: [
+          { minLevel: 1, die: "1d6" },
+          { minLevel: 3, die: "2d6" },
+          { minLevel: 5, die: "3d6" },
+          { minLevel: 7, die: "4d6" },
+          { minLevel: 9, die: "5d6" },
+          { minLevel: 11, die: "6d6" },
+          { minLevel: 13, die: "7d6" },
+          { minLevel: 15, die: "8d6" },
+          { minLevel: 17, die: "9d6" },
+          { minLevel: 19, die: "10d6" },
+        ],
+      },
+    ],
     features: [
       {
         id: "sneak-attack",
