@@ -1,3 +1,5 @@
+import { evaluateFormula } from "./formula/evaluator.js";
+import type { Rng } from "./formula/rng.js";
 import type {
   BaseCharacter,
   CatalogSpell,
@@ -5,8 +7,13 @@ import type {
   ClassCollectionDefinition,
   ClassCollectionEntry,
   ClassDefinition,
+  DiceGroupResult,
   Effect,
+  FormulaContext,
   ResolvedClassDie,
+  RollSubTableDefinition,
+  RollTableDefinition,
+  RollTableEntry,
 } from "./types.js";
 
 /**
@@ -353,4 +360,151 @@ export function collectActiveCollectionEffects(
   }
 
   return effects;
+}
+
+export interface AvailableRollTable {
+  sourceId: string;
+  sourceName: string;
+  classLevel?: number;
+  subclassId?: string;
+  table: RollTableDefinition;
+}
+
+export interface SubTableRollResult {
+  subtableId: string;
+  subtableName: string;
+  total: number;
+  expression: string;
+  dice: DiceGroupResult[];
+  entry: RollTableEntry | null;
+}
+
+export interface CompositeTableRollResult {
+  tableId: string;
+  tableName: string;
+  results: SubTableRollResult[];
+  summaryText: string;
+}
+
+/**
+ * Collects rollable tables from classes (>= 1 level) and directly from `base.rollTables`.
+ */
+export function getAvailableRollTables(
+  base: BaseCharacter,
+  classCatalog?: Record<string, ClassDefinition>,
+): AvailableRollTable[] {
+  const out: AvailableRollTable[] = [];
+  const seen = new Set<string>();
+
+  if (classCatalog) {
+    for (const entry of base.classes) {
+      if (entry.level <= 0) continue;
+      const cls = classCatalog[entry.classId];
+      if (!cls?.rollTables || cls.rollTables.length === 0) continue;
+      for (const table of cls.rollTables) {
+        if (seen.has(table.id)) continue;
+        seen.add(table.id);
+        out.push({
+          sourceId: cls.id,
+          sourceName: cls.name,
+          classLevel: entry.level,
+          subclassId: entry.subclassId,
+          table,
+        });
+      }
+    }
+  }
+
+  for (const table of base.rollTables ?? []) {
+    if (seen.has(table.id)) continue;
+    seen.add(table.id);
+    out.push({
+      sourceId: "character",
+      sourceName: base.name,
+      table,
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Rolls a single subtable and finds the matching range entry (clamping to nearest bound if bonus exceeds max).
+ */
+export function rollSubTable(
+  subtable: RollSubTableDefinition,
+  options: {
+    bonusFormula?: string;
+    context?: FormulaContext;
+    diceVars?: Record<string, string>;
+    rng?: Rng;
+  } = {},
+): SubTableRollResult {
+  const bonus = (options.bonusFormula ?? subtable.defaultBonusFormula ?? "").trim();
+  const expr = bonus
+    ? bonus.startsWith("+") || bonus.startsWith("-")
+      ? `${subtable.formula} ${bonus}`
+      : `${subtable.formula} + ${bonus}`
+    : subtable.formula;
+
+  const evaluated = evaluateFormula(expr, {
+    context: options.context,
+    diceVars: options.diceVars,
+    rng: options.rng,
+  });
+  const total = Math.floor(evaluated.total);
+
+  let matched = subtable.entries.find((e) => total >= e.min && total <= e.max) ?? null;
+  if (!matched && subtable.entries.length > 0) {
+    const sorted = [...subtable.entries].sort((a, b) => a.min - b.min);
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    if (first && total < first.min) matched = first;
+    else if (last && total > last.max) matched = last;
+  }
+
+  return {
+    subtableId: subtable.id,
+    subtableName: subtable.name,
+    total,
+    expression: expr,
+    dice: evaluated.dice,
+    entry: matched,
+  };
+}
+
+/**
+ * Rolls all subtables in a composite RollTableDefinition (e.g. Wild Brew: Area + Effect)
+ * and builds a ready-to-share summary text.
+ */
+export function rollCompositeTable(
+  table: RollTableDefinition,
+  options: {
+    bonusBySubtableId?: Record<string, string>;
+    context?: FormulaContext;
+    diceVars?: Record<string, string>;
+    rng?: Rng;
+  } = {},
+): CompositeTableRollResult {
+  const results = table.subtables.map((st) =>
+    rollSubTable(st, {
+      bonusFormula: options.bonusBySubtableId?.[st.id],
+      context: options.context,
+      diceVars: options.diceVars,
+      rng: options.rng,
+    }),
+  );
+
+  const lines = results.map((r) => {
+    const title = r.entry ? r.entry.title : `Resultado ${r.total}`;
+    const desc = r.entry?.description ? ` — ${r.entry.description}` : "";
+    return `${r.subtableName} (${r.total}): ${title}${desc}`;
+  });
+
+  return {
+    tableId: table.id,
+    tableName: table.name,
+    results,
+    summaryText: `${table.name}\n${lines.join("\n")}`,
+  };
 }

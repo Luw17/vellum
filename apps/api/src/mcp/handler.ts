@@ -421,6 +421,7 @@ const MCP_TOOLS = [
         resources: { type: "array", items: { type: "object" } },
         classDice: { type: "array", items: { type: "object" } },
         collections: { type: "array", items: { type: "object" } },
+        rollTables: { type: "array", items: { type: "object" } },
         features: { type: "array", items: { type: "object" } },
       },
       required: ["name", "hitDie"],
@@ -1405,6 +1406,7 @@ export function handleMcpRequest(
           resources: args.resources as never,
           classDice: args.classDice as never,
           collections: args.collections as never,
+          rollTables: args.rollTables as never,
           features: Array.isArray(args.features) ? (args.features as never) : [],
         });
         return { jsonrpc: "2.0", id, result: toolResult({ classDef }) };

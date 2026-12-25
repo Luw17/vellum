@@ -10,6 +10,7 @@ import {
   type ClassResourceDefinition,
   type ClassSpellcastingSpec,
   DND5E_STANDARD_CLASSES,
+  type RollTableDefinition,
   type SubclassDefinition,
 } from "@vellum/core";
 
@@ -28,6 +29,7 @@ export interface CreateCatalogClassInput {
   resources?: ClassResourceDefinition[];
   classDice?: ClassDieDefinition[];
   collections?: ClassCollectionDefinition[];
+  rollTables?: RollTableDefinition[];
   features: ClassFeatureDefinition[];
 }
 
@@ -122,6 +124,7 @@ export class ClassDatabaseStore {
       resources: input.resources?.length ? input.resources : undefined,
       classDice: input.classDice?.length ? input.classDice : undefined,
       collections: input.collections?.length ? input.collections : undefined,
+      rollTables: input.rollTables?.length ? input.rollTables : undefined,
       features: input.features,
       isSystem: false,
       createdBy,

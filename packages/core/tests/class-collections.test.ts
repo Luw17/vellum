@@ -11,7 +11,9 @@ import {
   evaluateFormula,
   filterCatalogSpellsForCollection,
   getAvailableClassCollections,
+  getAvailableRollTables,
   isGrimoireSpell,
+  rollCompositeTable,
 } from "../src/index.js";
 
 describe("Class Collections, Progressive Class Dice (@die) & Equipment Infusions", () => {
@@ -296,5 +298,61 @@ describe("Class Collections, Progressive Class Dice (@die) & Equipment Infusions
     const actions = collectCharacterActions(base, catalog);
     const sniperAction = actions.find((a) => a.id === "weapon:eq-sniper");
     expect(sniperAction?.damageParts?.some((p) => p.damageType === "fire")).toBe(true);
+  });
+
+  it("rolls composite class rollTables (e.g. Wild Brew Area + Effect) with optional bonus", () => {
+    const alchemistWithWildBrew: ClassDefinition = {
+      id: "alquimista",
+      name: "Alquimista",
+      hitDie: 8,
+      tags: ["custom"],
+      savingThrowProficiencies: ["dex", "int"],
+      rollTables: [
+        {
+          id: "wild-brew",
+          name: "Wild Brew (Poção Selvagem)",
+          minClassLevel: 3,
+          requiredSubclassId: "experimentalist",
+          subtables: [
+            {
+              id: "area",
+              name: "Área / Entrega",
+              formula: "1d12",
+              entries: [
+                { min: 1, max: 6, title: "Alvo Único", description: "Afeta 1 criatura a até 9m." },
+                { min: 7, max: 12, title: "Cone 4,5m", description: "Afeta criaturas em cone." },
+              ],
+            },
+            {
+              id: "effect",
+              name: "Efeito",
+              formula: "1d20",
+              entries: [
+                { min: 1, max: 10, title: "Explosão Ácida", description: "2d6 ácido." },
+                { min: 11, max: 20, title: "Chama Caótica", description: "3d6 fogo." },
+              ],
+            },
+          ],
+        },
+      ],
+      features: [],
+    };
+
+    const base = createDemoCharacter();
+    base.classes = [{ classId: "alquimista", level: 5, subclassId: "experimentalist" }];
+    const tables = getAvailableRollTables(base, { ...catalog, alquimista: alchemistWithWildBrew });
+    expect(tables).toHaveLength(1);
+
+    const firstTable = tables[0]?.table;
+    expect(firstTable).toBeDefined();
+    if (!firstTable) return;
+    let seq = 0;
+    const rolls = [8, 15];
+    const res = rollCompositeTable(firstTable, {
+      rng: { nextInt: () => rolls[seq++] ?? 1 },
+    });
+    expect(res.results[0]?.entry?.title).toBe("Cone 4,5m");
+    expect(res.results[1]?.entry?.title).toBe("Chama Caótica");
+    expect(res.summaryText).toContain("Wild Brew");
   });
 });

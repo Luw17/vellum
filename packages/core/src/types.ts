@@ -173,6 +173,33 @@ export interface CharacterClassCollectionState {
   customEntries?: ClassCollectionEntry[];
 }
 
+export interface RollTableEntry {
+  min: number;
+  max: number;
+  title: string;
+  description?: string;
+}
+
+export interface RollSubTableDefinition {
+  id: string;
+  name: string;
+  /** Dice formula for this subtable, e.g. "1d12", "1d20", "1d100" */
+  formula: string;
+  /** Optional default bonus formula, e.g. "+2d10" */
+  defaultBonusFormula?: string;
+  entries: RollTableEntry[];
+}
+
+export interface RollTableDefinition {
+  id: string;
+  name: string;
+  description?: string;
+  minClassLevel?: number;
+  requiredSubclassId?: string;
+  resourceId?: string;
+  subtables: RollSubTableDefinition[];
+}
+
 export interface ClassDefinition {
   id: string;
   name: string;
@@ -189,6 +216,8 @@ export interface ClassDefinition {
   resources?: ClassResourceDefinition[];
   classDice?: ClassDieDefinition[];
   collections?: ClassCollectionDefinition[];
+  /** Optional rollable tables belonging to this class/subclass (e.g. Wild Brew, Wild Magic Surge) */
+  rollTables?: RollTableDefinition[];
   features: ClassFeatureDefinition[];
   isSystem?: boolean;
   createdBy?: string;
@@ -750,6 +779,7 @@ export interface BaseCharacter {
   raceTraits?: RaceTraitDefinition[];
   classDiceOverrides?: Record<string, string>;
   classCollections?: Record<string, CharacterClassCollectionState>;
+  rollTables?: RollTableDefinition[];
   concentratingOn?: {
     spellId: string;
     spellName: string;

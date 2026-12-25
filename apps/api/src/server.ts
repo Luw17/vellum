@@ -296,6 +296,7 @@ const createCatalogClassSchema = z.object({
     .optional(),
   classDice: z.array(z.record(z.unknown())).optional(),
   collections: z.array(z.record(z.unknown())).optional(),
+  rollTables: z.array(z.record(z.unknown())).optional(),
   features: z
     .array(
       z.object({
@@ -866,6 +867,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       ...parsed.data,
       classDice: parsed.data.classDice as never,
       collections: parsed.data.collections as never,
+      rollTables: parsed.data.rollTables as never,
       features: parsed.data.features as never,
     });
     return reply.status(201).send({ classDef: created });

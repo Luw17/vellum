@@ -32,6 +32,7 @@ import {
   evaluateFormula,
   fixedHitDieGain,
   getAvailableClassCollections,
+  getAvailableRollTables,
   restoreSpellSlotsOnRest,
   rollActionAttack,
   rollActionDamage,
@@ -324,7 +325,11 @@ export function App() {
     [character, effectiveCatalog],
   );
   const availableCollections = useMemo(
-    () => getAvailableClassCollections(character, effectiveCatalog),
+    () => getAvailableClassCollections(character, effectiveCatalog, spellCatalog.spells),
+    [character, effectiveCatalog, spellCatalog.spells],
+  );
+  const availableRollTables = useMemo(
+    () => getAvailableRollTables(character, effectiveCatalog),
     [character, effectiveCatalog],
   );
 
@@ -1508,12 +1513,12 @@ export function App() {
       badge: (character.spells ?? []).length,
       icon: <SparklesIcon className="h-4 w-4" />,
     },
-    ...(availableCollections.length > 0
+    ...(availableCollections.length > 0 || availableRollTables.length > 0
       ? [
           {
             id: "collections" as const,
             label: "Coleções",
-            badge: availableCollections.length,
+            badge: availableCollections.length + availableRollTables.length,
             icon: <SheetIcon className="h-4 w-4" />,
           },
         ]
@@ -2036,6 +2041,21 @@ export function App() {
                 catalogSpells={spellCatalog.spells}
                 onUpdateCollectionState={handleUpdateClassCollection}
                 onRollEntry={handleRollCollectionEntry}
+                onSendRollTableResult={(_title, summaryText) => {
+                  if (room.isConnected) {
+                    room.sendChatMessage(summaryText);
+                    return;
+                  }
+                  const entry: RollFeedEntry = {
+                    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                    timestamp: formatNow(),
+                    kind: "system",
+                    senderName: character.name,
+                    message: summaryText,
+                  };
+                  setFeed((prev) => [entry, ...prev.slice(0, 49)]);
+                }}
+                onSaveRollTableToInventory={handleAddInventoryItem}
                 onOpenClassDiceModal={() => setClassDiceModalOpen(true)}
               />
             )}

@@ -250,6 +250,38 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 }
 \`\`\`
 
+### 4.5 Tabelas Roláveis Compostas em Classes ou Fichas (\`rollTables\`, ex.: Wild Brew)
+\`\`\`json
+{
+  "rollTables": [
+    {
+      "id": "wild-brew",
+      "name": "Wild Brew (Poção Selvagem)",
+      "minClassLevel": 3,
+      "requiredSubclassId": "experimentalist",
+      "subtables": [
+        {
+          "id": "area",
+          "name": "Área / Entrega",
+          "formula": "1d12",
+          "entries": [
+            { "min": 1, "max": 1, "title": "Alvo Único", "description": "Afeta 1 criatura." }
+          ]
+        },
+        {
+          "id": "effect",
+          "name": "Efeito",
+          "formula": "1d20",
+          "entries": [
+            { "min": 1, "max": 1, "title": "Explosão Ácida", "description": "2d6 ácido." }
+          ]
+        }
+      ]
+    }
+  ]
+}
+\`\`\`
+
 ---
 
 ## 5. Ordem Recomendada & Cuidados Obrigatórios

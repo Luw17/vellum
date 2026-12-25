@@ -5,12 +5,15 @@ import {
   type ClassCollectionEntry,
   type ClassDefinition,
   type EffectiveCharacter,
+  type InventoryItem,
   evaluateFormula,
   expandFormulaDice,
   filterCatalogSpellsForCollection,
   getAvailableClassCollections,
+  getAvailableRollTables,
 } from "@vellum/core";
 import { useState } from "react";
+import { RollTablesSection } from "./RollTablesSection.js";
 import { D20Icon } from "./VellumIcons.js";
 
 interface ClassCollectionsPanelProps {
@@ -20,6 +23,8 @@ interface ClassCollectionsPanelProps {
   catalogSpells: CatalogSpell[];
   onUpdateCollectionState: (collectionId: string, next: CharacterClassCollectionState) => void;
   onRollEntry: (title: string, formula: string, subtitle: string, resourceId?: string) => void;
+  onSendRollTableResult: (title: string, summaryText: string) => void;
+  onSaveRollTableToInventory: (item: InventoryItem) => void;
   onOpenClassDiceModal: () => void;
 }
 
@@ -36,9 +41,12 @@ export function ClassCollectionsPanel({
   catalogSpells,
   onUpdateCollectionState,
   onRollEntry,
+  onSendRollTableResult,
+  onSaveRollTableToInventory,
   onOpenClassDiceModal,
 }: ClassCollectionsPanelProps) {
   const available = getAvailableClassCollections(base, classCatalog, catalogSpells);
+  const availableTables = getAvailableRollTables(base, classCatalog);
   const [selectedColId, setSelectedColId] = useState<string>(available[0]?.collection.id ?? "");
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<
@@ -71,7 +79,7 @@ export function ClassCollectionsPanel({
   const [newEqExtra, setNewEqExtra] = useState("");
   const [newDesc, setNewDesc] = useState("");
 
-  if (available.length === 0) {
+  if (available.length === 0 && availableTables.length === 0) {
     return (
       <section className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-center">
         <h2 className="font-display text-base font-bold text-stone-100">
@@ -94,6 +102,19 @@ export function ClassCollectionsPanel({
         >
           Configurar Dados de Classe (@die)
         </button>
+      </section>
+    );
+  }
+
+  if (available.length === 0) {
+    return (
+      <section className="flex flex-col gap-4">
+        <RollTablesSection
+          tables={availableTables}
+          effective={effective}
+          onSendResultToFeed={onSendRollTableResult}
+          onSaveToInventory={onSaveRollTableToInventory}
+        />
       </section>
     );
   }
@@ -270,6 +291,15 @@ export function ClassCollectionsPanel({
 
   return (
     <section className="flex flex-col gap-4">
+      {availableTables.length > 0 && (
+        <RollTablesSection
+          tables={availableTables}
+          effective={effective}
+          onSendResultToFeed={onSendRollTableResult}
+          onSaveToInventory={onSaveRollTableToInventory}
+        />
+      )}
+
       {/* Collection Switcher + Class Dice button */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
