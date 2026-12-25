@@ -158,6 +158,31 @@ describe("Vellum MCP Server (/mcp) & Personal API Keys", () => {
     expect(delClsRes.statusCode).toBe(200);
     expect(JSON.parse(delClsRes.json().result.content[0].text).status).toBe("deleted");
 
+    // 4c. Test custom monster CRUD via MCP
+    const monRes = await mcpCall("tools/call", {
+      name: "create_catalog_monster",
+      arguments: {
+        name: "Guarda Imperial",
+        hpMax: 52,
+        ac: 16,
+        initiativeBonus: 2,
+        resistances: ["fire"],
+        attacks: [
+          { name: "Alabarda", attackBonus: 6, damageFormula: "1d10 + 4", damageType: "slashing" },
+        ],
+      },
+    });
+    expect(monRes.statusCode).toBe(200);
+    const createdMonId = JSON.parse(monRes.json().result.content[0].text).monster.id as string;
+    expect(JSON.parse(monRes.json().result.content[0].text).monster.name).toBe("Guarda Imperial");
+
+    const delMonRes = await mcpCall("tools/call", {
+      name: "delete_catalog_monster",
+      arguments: { monsterId: createdMonId },
+    });
+    expect(delMonRes.statusCode).toBe(200);
+    expect(JSON.parse(delMonRes.json().result.content[0].text).status).toBe("deleted");
+
     const itemRes = await mcpCall("tools/call", {
       name: "create_catalog_item",
       arguments: {

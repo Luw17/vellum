@@ -2,7 +2,7 @@
 
 > **Nota para manutenção:** A fonte de verdade servida em tempo real pelo servidor MCP está em [`apps/api/src/mcp/guide.ts`](../apps/api/src/mcp/guide.ts) (também exposta via `GET /mcp/guide`, resource `vellum://docs/mcp-guide` e tool `get_mcp_guide`). Mantenha ambos sincronizados ao evoluir o MCP.
 
-Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, consultar, editar e remover**, com o catálogo completo das **44 tools**, schemas exatos, fórmulas do motor `@vellum/core`, exemplos de JSON e cuidados para evitar erros.
+Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, consultar, editar e remover**, com o catálogo completo das **48 tools**, schemas exatos, fórmulas do motor `@vellum/core`, exemplos de JSON e cuidados para evitar erros.
 
 ---
 
@@ -16,7 +16,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 
 ---
 
-## 2. Catálogo Completo das 44 Tools
+## 2. Catálogo Completo das 48 Tools
 
 ### A. Documentação, Conta e Rolagem
 | Tool | O que faz | Parâmetros principais |
@@ -88,6 +88,13 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | `add_resource` | Adiciona recurso, carga de item (`dawnRollFormula`) ou contador (`isCounter: true`) | `characterId`, `resource` (obrig.) |
 | `add_companion` | Adiciona pet, familiar ou montaria | `characterId`, `companion` (obrig.) |
 | `add_note` | Adiciona nota (`combat`, `recipes`, `legacy`, `lore`, `general`) | `characterId`, `note` (obrig.) |
+
+### I. Database Geral — Monstros & NPCs (Mestre)
+| Tool | O que faz | Parâmetros principais |
+| --- | --- | --- |
+| `list_catalog_monsters` | Lista monstros/NPCs salvos na Database Geral | `query?` |
+| `create_catalog_monster` | Cria monstro leve (HP, CA, iniciativa, resistências/imunidades/vulnerabilidades e `attacks[]`) | `name`, `hpMax`, `ac` (obrig.) + `initiativeBonus?`, `cr?`, `resistances?`, `immunities?`, `vulnerabilities?`, `attacks?`, `notes?` |
+| `update_catalog_monster` / `delete_catalog_monster` | Edita (`patch`) ou remove um monstro customizado | `monsterId` (obrig.), `patch` (no update) |
 
 ---
 

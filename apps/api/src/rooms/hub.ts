@@ -534,12 +534,51 @@ export class RoomHub {
           name: msg.name ?? (template ? `${template.name} #${countSame}` : `Inimigo #${countSame}`),
           hp: msg.hp ?? template?.hp ?? 12,
           ac: msg.ac ?? template?.ac ?? 13,
-          dexScore: template?.dexScore ?? 12,
+          dexScore:
+            msg.initiativeBonus !== undefined
+              ? 10 + msg.initiativeBonus * 2
+              : (template?.dexScore ?? 12),
           attackName: template?.attackName,
           attackBonus: template?.attackBonus,
           damageFormula: template?.damageFormula,
           damageType: template?.damageType,
         });
+        if (msg.attacks && msg.attacks.length > 0) {
+          npc.actions = msg.attacks.map((atk, idx) => ({
+            id: atk.id ?? `npc-atk-${idx}-${Date.now().toString(36)}`,
+            name: atk.name,
+            kind: "attack",
+            tags: ["weapon", "melee"],
+            attackBonusFormula: String(atk.attackBonus),
+            damageFormula: atk.damageFormula,
+            damageType: atk.damageType,
+          }));
+        }
+        const defenses = [
+          ...(msg.resistances ?? []).map((damageType) => ({
+            damageType,
+            kind: "resistance" as const,
+          })),
+          ...(msg.immunities ?? []).map((damageType) => ({
+            damageType,
+            kind: "immunity" as const,
+          })),
+          ...(msg.vulnerabilities ?? []).map((damageType) => ({
+            damageType,
+            kind: "vulnerability" as const,
+          })),
+        ];
+        if (defenses.length > 0) {
+          npc.activeEffects.push({
+            id: `npc-def-${npcId}`,
+            name: "Defesas do Monstro",
+            source: "npc:monster",
+            enabled: true,
+            duration: { type: "permanent" },
+            modifiers: [],
+            defenses,
+          });
+        }
         room.characters[npc.id] = npc;
         room.npcIds.push(npc.id);
 
@@ -698,10 +737,12 @@ export class RoomHub {
               return;
             }
             title = action.name;
-            subtitle = `Dano (${action.damageType ?? "físico"})`;
+            subtitle = `Dano (${msg.damageTypeOverride || action.damageType || "físico"})`;
             result = rollActionDamage(effective, character, action, {
               classCatalog: mergedCatalog,
               isCritical: msg.isCritical,
+              damageTypeOverride: msg.damageTypeOverride,
+              extraParts: msg.extraDamageParts,
               situational: msg.situational,
             });
           } else if (msg.kind === "spell_attack") {

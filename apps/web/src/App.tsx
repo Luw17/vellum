@@ -52,12 +52,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccountBar } from "./components/AccountBar.js";
 import { ArmorCatalogSection } from "./components/ArmorCatalogSection.js";
 import { BuffsPanel } from "./components/BuffsPanel.js";
+import { CalculatorModal } from "./components/CalculatorModal.js";
 import { CampaignHub } from "./components/CampaignHub.js";
 import { CampaignSettingsPanel } from "./components/CampaignSettingsPanel.js";
 import { ClassCollectionsPanel } from "./components/ClassCollectionsPanel.js";
 import { ClassDiceModal } from "./components/ClassDiceModal.js";
 import { ClassesPanel } from "./components/ClassesPanel.js";
-import { CombatPanel } from "./components/CombatPanel.js";
+import { CombatPanel, type DamageRollOverrides } from "./components/CombatPanel.js";
 import { FeatsPanel } from "./components/FeatsPanel.js";
 import { GmPanel } from "./components/GmPanel.js";
 import { HpManagerModal } from "./components/HpManagerModal.js";
@@ -83,6 +84,7 @@ import { useCampaigns } from "./hooks/useCampaigns.js";
 import { useClassCatalog } from "./hooks/useClassCatalog.js";
 import { useFeatCatalog } from "./hooks/useFeatCatalog.js";
 import { useItemCatalog } from "./hooks/useItemCatalog.js";
+import { useMonsterCatalog } from "./hooks/useMonsterCatalog.js";
 import { useRaceCatalog } from "./hooks/useRaceCatalog.js";
 import { useRoomSocket } from "./hooks/useRoomSocket.js";
 import { useSpellCatalog } from "./hooks/useSpellCatalog.js";
@@ -107,6 +109,7 @@ export function App() {
   const featCatalog = useFeatCatalog(auth.token);
   const raceCatalog = useRaceCatalog(auth.token);
   const classCatalog = useClassCatalog(auth.token);
+  const monsterCatalog = useMonsterCatalog(auth.token);
 
   const [activeTab, setActiveTab] = useState<MainTab>("sheet");
   const [sheetSubTab, setSheetSubTab] = useState<
@@ -116,6 +119,7 @@ export function App() {
   const [campaignSettingsOpen, setCampaignSettingsOpen] = useState(false);
   const [hpModalOpen, setHpModalOpen] = useState(false);
   const [classDiceModalOpen, setClassDiceModalOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
   const [feedDrawerOpen, setFeedDrawerOpen] = useState(false);
 
   // Quick onboarding form when logged in with 0 characters in the active campaign
@@ -1138,7 +1142,7 @@ export function App() {
     pushLocalRoll(action.name, result, "Ataque");
   };
 
-  const handleRollDamage = (action: ActionDefinition) => {
+  const handleRollDamage = (action: ActionDefinition, overrides?: DamageRollOverrides) => {
     hapticTap();
     const isCrit = critDamageMode;
     setCritDamageMode(false);
@@ -1149,6 +1153,8 @@ export function App() {
         targetId: action.id,
         isCritical: isCrit,
         hidden: isGmInSession && hiddenRollMode,
+        damageTypeOverride: overrides?.damageTypeOverride,
+        extraDamageParts: overrides?.extraParts,
         situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
       });
       return;
@@ -1157,9 +1163,15 @@ export function App() {
     const result = rollActionDamage(effective, character, action, {
       classCatalog: effectiveCatalog,
       isCritical: isCrit,
+      damageTypeOverride: overrides?.damageTypeOverride,
+      extraParts: overrides?.extraParts,
       situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
     });
-    pushLocalRoll(action.name, result, `Dano (${action.damageType ?? "físico"})`);
+    pushLocalRoll(
+      action.name,
+      result,
+      `Dano (${overrides?.damageTypeOverride || action.damageType || "físico"})`,
+    );
   };
 
   const handleRollAttribute = (attributeId: string) => {
@@ -1556,6 +1568,18 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCalcOpen((prev) => !prev)}
+              title="Abrir calculadora flutuante"
+              className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                calcOpen
+                  ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                  : "border border-stone-800 bg-stone-950 text-stone-300 hover:border-amber-500/40 hover:text-amber-200"
+              }`}
+            >
+              🧮 Calc
+            </button>
             {/* 1-Click Live Session Room button */}
             <button
               type="button"
@@ -1885,12 +1909,16 @@ export function App() {
               <CombatPanel
                 effective={effective}
                 actions={combatActions}
+                equipment={character.equipment}
+                activeEffects={character.activeEffects}
+                damageTypes={activeRuleset.damageTypes}
                 advantage={advantage}
                 situationalFormula={situationalFormula}
                 critDamageMode={critDamageMode}
                 onChangeAdvantage={setAdvantage}
                 onChangeSituational={setSituationalFormula}
                 onToggleCritDamage={() => setCritDamageMode((prev) => !prev)}
+                onToggleEffect={handleToggleEffect}
                 onRollAttack={handleRollAttack}
                 onRollDamage={handleRollDamage}
                 onRollInitiative={handleRollInitiative}
@@ -2023,6 +2051,8 @@ export function App() {
                 npcIds={room.npcIds}
                 combat={room.combat}
                 classCatalog={effectiveCatalog}
+                catalogMonsters={monsterCatalog.monsters}
+                currentUsername={auth.user?.username}
                 hiddenRollMode={hiddenRollMode}
                 onToggleHiddenRollMode={() => setHiddenRollMode((prev) => !prev)}
                 onToggleEffect={room.gmToggleEffect}
@@ -2032,6 +2062,16 @@ export function App() {
                 onEndCombat={room.gmEndCombat}
                 onNextTurn={room.gmNextTurn}
                 onSpawnNpc={room.gmSpawnNpc}
+                onCreateCatalogMonster={monsterCatalog.createMonster}
+                onDeleteCatalogMonster={monsterCatalog.deleteMonster}
+                onRollNpcAction={(npcCharId, actionId, kind) => {
+                  room.sendRollRequest({
+                    characterId: npcCharId,
+                    kind: kind === "attack" ? "action_attack" : "action_damage",
+                    targetId: actionId,
+                    hidden: hiddenRollMode,
+                  });
+                }}
                 onRemoveNpc={room.gmRemoveNpc}
                 onApplyDamage={room.gmApplyDamage}
               />
@@ -2121,6 +2161,8 @@ export function App() {
             onUpdateOverrides={handleUpdateClassDiceOverrides}
             onRollDie={handleRollClassDie}
           />
+
+          <CalculatorModal open={calcOpen} onClose={() => setCalcOpen(false)} />
 
           {/* Mobile Bottom Navigation Bar */}
           <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-800 bg-stone-950/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">

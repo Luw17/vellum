@@ -48,6 +48,7 @@ export function ClassesPanel({
   const [rightMode, setRightMode] = useState<"database" | "create">("database");
   const [search, setSearch] = useState("");
   const [filterTag, setFilterTag] = useState<"all" | "martial" | "caster" | "custom">("all");
+  const [expandedClassFeatures, setExpandedClassFeatures] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   // Custom class creator state
@@ -363,20 +364,36 @@ export function ClassesPanel({
                     </div>
                   )}
 
-                  {/* Active Features */}
+                  {/* Active Features (collapsible) */}
                   {activeFeatures.length > 0 && (
                     <div className="flex flex-col gap-1 border-t border-stone-800/80 pt-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                        Habilidades Ativas ({activeFeatures.length})
-                      </span>
-                      {activeFeatures.map((feat) => (
-                        <div key={feat.id} className="text-[11px] text-stone-300">
-                          <span className="font-semibold text-stone-100">• {feat.name}</span>
-                          {feat.description && (
-                            <span className="text-stone-400"> — {feat.description}</span>
-                          )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedClassFeatures((prev) => ({
+                            ...prev,
+                            [entry.classId]: !prev[entry.classId],
+                          }))
+                        }
+                        className="flex items-center justify-between gap-2 rounded-lg px-1 py-0.5 text-left text-[10px] font-bold uppercase tracking-wider text-stone-400 transition hover:text-amber-300"
+                      >
+                        <span>Habilidades Ativas ({activeFeatures.length})</span>
+                        <span className="font-mono text-[11px] text-amber-300">
+                          {expandedClassFeatures[entry.classId] ? "▾ Ocultar" : "▸ Mostrar"}
+                        </span>
+                      </button>
+                      {expandedClassFeatures[entry.classId] && (
+                        <div className="mt-1 flex flex-col gap-1.5">
+                          {activeFeatures.map((feat) => (
+                            <div key={feat.id} className="text-[11px] text-stone-300">
+                              <span className="font-semibold text-stone-100">• {feat.name}</span>
+                              {feat.description && (
+                                <span className="text-stone-400"> — {feat.description}</span>
+                              )}
+                            </div>
+                          ))}
                         </div>
-                      ))}
+                      )}
                     </div>
                   )}
                 </div>
@@ -452,7 +469,7 @@ export function ClassesPanel({
                 ))}
               </div>
 
-              <div className="grid max-h-[34rem] grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {filteredCatalog.map((cls) => {
                   const alreadyInSheet = base.classes.some((c) => c.classId === cls.id);
                   return (

@@ -50,16 +50,35 @@ export function weaponToActionDefinition(
   if (proficient) attackParts.push("@pb");
   if (magicAtk !== 0) attackParts.push(String(magicAtk));
 
-  const damageParts = [w.damageFormula, abilityExpr];
-  if (magicDmg !== 0) damageParts.push(String(magicDmg));
+  const primaryParts = [w.damageFormula, abilityExpr];
+  if (magicDmg !== 0) primaryParts.push(String(magicDmg));
+
+  const damageParts = [...primaryParts];
+  const structuredParts: Array<{ formula: string; damageType: string; label?: string }> = [
+    {
+      formula: primaryParts.join(" + "),
+      damageType: w.damageType,
+      label: item.name,
+    },
+  ];
   if (w.extraDamageFormula?.trim()) {
     damageParts.push(w.extraDamageFormula.trim());
+    structuredParts.push({
+      formula: w.extraDamageFormula.trim(),
+      damageType: w.extraDamageType ?? w.damageType,
+      label: `${item.name} (Extra)`,
+    });
   }
   const extraTypes: string[] = [];
   if (w.extraDamageType) extraTypes.push(w.extraDamageType);
   for (const part of enhancements?.extraDamageParts ?? []) {
     damageParts.push(part.formula);
     if (part.damageType) extraTypes.push(part.damageType);
+    structuredParts.push({
+      formula: part.formula,
+      damageType: part.damageType ?? w.damageType,
+      label: part.sourceName,
+    });
   }
 
   const tags = new Set<string>([
@@ -87,6 +106,7 @@ export function weaponToActionDefinition(
     criticalThreshold: w.criticalThreshold ?? 20,
     damageFormula: damageParts.join(" + "),
     damageType: damageTypeLabel,
+    damageParts: structuredParts,
     description: item.description,
   };
 }

@@ -2,6 +2,7 @@ import {
   type BaseCharacter,
   type ClassDefinition,
   type CombatState,
+  type DamagePart,
   type Effect,
   type SituationalModifier,
   createInitialCombatState,
@@ -40,6 +41,8 @@ export interface RoomRollRequest {
   subtitle?: string;
   isCritical?: boolean;
   hidden?: boolean;
+  damageTypeOverride?: string;
+  extraDamageParts?: DamagePart[];
   situational?: SituationalModifier;
 }
 
@@ -352,7 +355,23 @@ export function useRoomSocket({
   }, [sendRaw]);
 
   const gmSpawnNpc = useCallback(
-    (spec: { templateId?: string; name?: string; hp?: number; ac?: number }) => {
+    (spec: {
+      templateId?: string;
+      name?: string;
+      hp?: number;
+      ac?: number;
+      initiativeBonus?: number;
+      resistances?: string[];
+      immunities?: string[];
+      vulnerabilities?: string[];
+      attacks?: Array<{
+        id?: string;
+        name: string;
+        attackBonus: number;
+        damageFormula: string;
+        damageType: string;
+      }>;
+    }) => {
       sendRaw({ type: "gm_spawn_npc", ...spec });
     },
     [sendRaw],

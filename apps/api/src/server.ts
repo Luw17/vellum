@@ -12,6 +12,7 @@ import { FeatDatabaseStore } from "./feats/store.js";
 import { ItemDatabaseStore } from "./items/store.js";
 import { MCP_FULL_GUIDE_MD } from "./mcp/guide.js";
 import { handleMcpRequest } from "./mcp/handler.js";
+import { MonsterDatabaseStore } from "./monsters/store.js";
 import { RaceDatabaseStore } from "./races/store.js";
 import { RoomHub } from "./rooms/hub.js";
 import type { ParticipantRole } from "./rooms/protocol.js";
@@ -307,6 +308,35 @@ const createCatalogClassSchema = z.object({
     .default([]),
 });
 
+const createCatalogMonsterSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  size: z.enum(["tiny", "small", "medium", "large"]).optional(),
+  creatureType: z.string().max(40).optional(),
+  cr: z.string().max(20).optional(),
+  hpMax: z.number().int().min(1).max(9999),
+  ac: z.number().int().min(1).max(50),
+  initiativeBonus: z.number().int().min(-10).max(30).optional(),
+  speed: z.number().min(0).max(60).optional(),
+  resistances: z.array(z.string().min(1).max(40)).max(20).optional(),
+  immunities: z.array(z.string().min(1).max(40)).max(20).optional(),
+  vulnerabilities: z.array(z.string().min(1).max(40)).max(20).optional(),
+  attacks: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string().trim().min(1).max(80),
+        attackBonus: z.number().int().min(-10).max(40),
+        damageFormula: z.string().trim().min(1).max(100),
+        damageType: z.string().trim().min(1).max(40),
+        description: z.string().max(300).optional(),
+      }),
+    )
+    .max(12)
+    .optional(),
+  notes: z.string().max(800).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+});
+
 function extractAuthToken(request: FastifyRequest): string | undefined {
   const apiKeyHeader = request.headers["x-api-key"];
   if (typeof apiKeyHeader === "string" && apiKeyHeader.trim()) {
@@ -353,6 +383,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       ? defaultPath("classes.json")
       : options.classesPersistPath,
   );
+  const monstersDb = new MonsterDatabaseStore(defaultPath("monsters.json"));
   const campaigns = new CampaignStore(
     store,
     options.campaignsPersistPath === undefined
@@ -536,6 +567,7 @@ export function buildServer(options: BuildServerOptions = {}) {
         featsDb,
         racesDb,
         classesDb,
+        monstersDb,
         campaigns,
       },
     );
@@ -710,6 +742,35 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (res === "not_found") return reply.status(404).send({ error: "Magia não encontrada." });
     if (res === "forbidden") {
       return reply.status(403).send({ error: "Sem permissão para remover esta magia." });
+    }
+    return reply.status(204).send();
+  });
+
+  // --- Global Shared Monsters Database (for GM & MCP) ---
+  app.get("/api/monsters", async (request) => {
+    const query = request.query as { q?: string };
+    return { monsters: monstersDb.list({ query: query.q }) };
+  });
+
+  app.post("/api/monsters", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Faça login para criar monstros." });
+    const parsed = createCatalogMonsterSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Dados do monstro inválidos." });
+    }
+    const created = monstersDb.create(user.username, parsed.data);
+    return reply.status(201).send({ monster: created });
+  });
+
+  app.delete("/api/monsters/:id", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const res = monstersDb.delete(id, user.username);
+    if (res === "not_found") return reply.status(404).send({ error: "Monstro não encontrado." });
+    if (res === "forbidden") {
+      return reply.status(403).send({ error: "Sem permissão para remover este monstro." });
     }
     return reply.status(204).send();
   });

@@ -27,6 +27,7 @@ import type { CampaignStore } from "../campaigns/store.js";
 import type { ClassDatabaseStore } from "../classes/store.js";
 import type { FeatDatabaseStore } from "../feats/store.js";
 import type { ItemDatabaseStore } from "../items/store.js";
+import type { MonsterDatabaseStore } from "../monsters/store.js";
 import type { RaceDatabaseStore } from "../races/store.js";
 import type { SpellDatabaseStore } from "../spells/store.js";
 import { MCP_FULL_GUIDE_MD, MCP_GUIDE_RESOURCE_URI, MCP_INITIALIZE_INSTRUCTIONS } from "./guide.js";
@@ -37,6 +38,7 @@ export interface McpStores {
   featsDb?: FeatDatabaseStore;
   racesDb?: RaceDatabaseStore;
   classesDb?: ClassDatabaseStore;
+  monstersDb?: MonsterDatabaseStore;
   campaigns?: CampaignStore;
 }
 
@@ -589,6 +591,57 @@ const MCP_TOOLS = [
       required: ["classId"],
     },
   },
+  {
+    name: "list_catalog_monsters",
+    description: "Lista monstros/NPCs da Database Geral (para uso do Mestre em combate).",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" } },
+    },
+  },
+  {
+    name: "create_catalog_monster",
+    description:
+      "Cria um monstro/NPC personalizado na Database Geral (HP, CA, iniciativa, resistências/imunidades/vulnerabilidades e ataques).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        size: { type: "string" },
+        creatureType: { type: "string" },
+        cr: { type: "string" },
+        hpMax: { type: "number" },
+        ac: { type: "number" },
+        initiativeBonus: { type: "number" },
+        speed: { type: "number" },
+        resistances: { type: "array", items: { type: "string" } },
+        immunities: { type: "array", items: { type: "string" } },
+        vulnerabilities: { type: "array", items: { type: "string" } },
+        attacks: { type: "array", items: { type: "object" } },
+        notes: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["name", "hpMax", "ac"],
+    },
+  },
+  {
+    name: "update_catalog_monster",
+    description: "Atualiza um monstro/NPC personalizado na Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { monsterId: { type: "string" }, patch: { type: "object" } },
+      required: ["monsterId", "patch"],
+    },
+  },
+  {
+    name: "delete_catalog_monster",
+    description: "Remove um monstro/NPC personalizado da Database Geral.",
+    inputSchema: {
+      type: "object",
+      properties: { monsterId: { type: "string" } },
+      required: ["monsterId"],
+    },
+  },
 ];
 
 function toolResult(data: unknown, isError = false) {
@@ -606,7 +659,7 @@ export function handleMcpRequest(
 ): JsonRpcResponse | null {
   const stores: McpStores =
     storesOrItems && "list" in storesOrItems ? { itemsDb: storesOrItems } : (storesOrItems ?? {});
-  const { itemsDb, spellsDb, featsDb, racesDb, classesDb, campaigns } = stores;
+  const { itemsDb, spellsDb, featsDb, racesDb, classesDb, monstersDb, campaigns } = stores;
   const id = body.id ?? null;
 
   const mergedClassCatalog: Record<string, ClassDefinition> = { ...STARTER_CLASS_CATALOG };
@@ -1690,6 +1743,83 @@ export function handleMcpRequest(
           };
         }
         const status = classesDb.delete(String(args.classId ?? ""), user.username);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ status }, status !== "deleted"),
+        };
+      }
+
+      case "list_catalog_monsters": {
+        if (!monstersDb) return { jsonrpc: "2.0", id, result: toolResult({ monsters: [] }) };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({
+            monsters: monstersDb.list({
+              query: typeof args.query === "string" ? args.query : undefined,
+            }),
+          }),
+        };
+      }
+
+      case "create_catalog_monster": {
+        if (!monstersDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de monstros indisponível." }, true),
+          };
+        }
+        const monster = monstersDb.create(user.username, {
+          name: String(args.name ?? "Monstro Customizado"),
+          size: args.size as never,
+          creatureType: typeof args.creatureType === "string" ? args.creatureType : undefined,
+          cr: typeof args.cr === "string" ? args.cr : undefined,
+          hpMax: Number(args.hpMax ?? 20),
+          ac: Number(args.ac ?? 13),
+          initiativeBonus: typeof args.initiativeBonus === "number" ? args.initiativeBonus : 0,
+          speed: typeof args.speed === "number" ? args.speed : 9,
+          resistances: Array.isArray(args.resistances) ? (args.resistances as string[]) : undefined,
+          immunities: Array.isArray(args.immunities) ? (args.immunities as string[]) : undefined,
+          vulnerabilities: Array.isArray(args.vulnerabilities)
+            ? (args.vulnerabilities as string[])
+            : undefined,
+          attacks: Array.isArray(args.attacks) ? (args.attacks as never) : [],
+          notes: typeof args.notes === "string" ? args.notes : undefined,
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ monster }) };
+      }
+
+      case "update_catalog_monster": {
+        if (!monstersDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de monstros indisponível." }, true),
+          };
+        }
+        const res = monstersDb.update(
+          String(args.monsterId ?? ""),
+          user.username,
+          (args.patch as never) ?? {},
+        );
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ monster: res.monster }) };
+      }
+
+      case "delete_catalog_monster": {
+        if (!monstersDb) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Database de monstros indisponível." }, true),
+          };
+        }
+        const status = monstersDb.delete(String(args.monsterId ?? ""), user.username);
         return {
           jsonrpc: "2.0",
           id,

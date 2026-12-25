@@ -1,7 +1,10 @@
 import {
   type ActionDefinition,
   type AdvantageMode,
+  type DamagePart,
+  type Effect,
   type EffectiveCharacter,
+  type EquipmentItem,
   type ResourceResetRule,
   type ResourceState,
   evaluateFormula,
@@ -11,17 +14,26 @@ import { formatSigned } from "../types.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
 
+export interface DamageRollOverrides {
+  damageTypeOverride?: string;
+  extraParts?: DamagePart[];
+}
+
 interface CombatPanelProps {
   effective: EffectiveCharacter;
   actions: ActionDefinition[];
+  equipment?: EquipmentItem[];
+  activeEffects?: Effect[];
+  damageTypes?: string[];
   advantage: AdvantageMode;
   situationalFormula: string;
   critDamageMode: boolean;
   onChangeAdvantage: (mode: AdvantageMode) => void;
   onChangeSituational: (formula: string) => void;
   onToggleCritDamage: () => void;
+  onToggleEffect?: (effectId: string) => void;
   onRollAttack: (action: ActionDefinition) => void;
-  onRollDamage: (action: ActionDefinition) => void;
+  onRollDamage: (action: ActionDefinition, overrides?: DamageRollOverrides) => void;
   onRollInitiative: () => void;
   onRollSkill: (skillId: string) => void;
   onToggleResourcePip: (resourceId: string, nextCurrent: number) => void;
@@ -29,15 +41,46 @@ interface CombatPanelProps {
   onRemoveResource: (resourceId: string) => void;
 }
 
+function getActionGroupName(name: string): { group: string; variant: string } {
+  const dashIdx = name.indexOf(" — ");
+  if (dashIdx > 0) {
+    return { group: name.slice(0, dashIdx).trim(), variant: name.slice(dashIdx + 3).trim() };
+  }
+  const bracketIdx = name.indexOf(" [");
+  if (bracketIdx > 0) {
+    return { group: name.slice(0, bracketIdx).trim(), variant: name.slice(bracketIdx).trim() };
+  }
+  return { group: name.trim(), variant: "Ataque Padrão" };
+}
+
 export function CombatPanel({
   effective,
   actions,
+  equipment = [],
+  activeEffects = [],
+  damageTypes = [
+    "piercing",
+    "slashing",
+    "bludgeoning",
+    "fire",
+    "cold",
+    "lightning",
+    "thunder",
+    "acid",
+    "poison",
+    "necrotic",
+    "radiant",
+    "force",
+    "psychic",
+    "blood",
+  ],
   advantage,
   situationalFormula,
   critDamageMode,
   onChangeAdvantage,
   onChangeSituational,
   onToggleCritDamage,
+  onToggleEffect,
   onRollAttack,
   onRollDamage,
   onRollInitiative,
@@ -54,7 +97,52 @@ export function CombatPanel({
   const [resDesc, setResDesc] = useState("");
   const [resCounter, setResCounter] = useState(false);
 
+  // Quick elemental override & extra typed damage rider (e.g. Energy Ammo Box, Sneak Attack, Poison)
+  const [damageTypeOverride, setDamageTypeOverride] = useState("");
+  const [extraDmgFormula, setExtraDmgFormula] = useState("");
+  const [extraDmgType, setExtraDmgType] = useState("fire");
+
   const resources = Object.values(effective.resources);
+
+  const activeCombatItems = equipment.filter(
+    (item) =>
+      item.equipped &&
+      (!item.requiresAttunement || item.attuned) &&
+      item.effect?.modifiers.some(
+        (m) => m.target === "roll:attack" || m.target === "roll:damage" || m.target === "combat:ac",
+      ),
+  );
+  const combatBuffs = activeEffects.filter((eff) =>
+    eff.modifiers.some((m) => m.target === "roll:attack" || m.target === "roll:damage"),
+  );
+
+  const buildDamageOverrides = (): DamageRollOverrides | undefined => {
+    const extraParts: DamagePart[] = extraDmgFormula.trim()
+      ? [{ formula: extraDmgFormula.trim(), damageType: extraDmgType, label: "Extra" }]
+      : [];
+    if (!damageTypeOverride && extraParts.length === 0) return undefined;
+    return {
+      damageTypeOverride: damageTypeOverride || undefined,
+      extraParts: extraParts.length > 0 ? extraParts : undefined,
+    };
+  };
+
+  // Group actions belonging to the same weapon/base name
+  const groupedActions: Array<{
+    groupName: string;
+    items: Array<{ action: ActionDefinition; variant: string }>;
+  }> = [];
+  const groupIndex = new Map<string, number>();
+  for (const action of actions) {
+    const { group, variant } = getActionGroupName(action.name);
+    const existingIdx = groupIndex.get(group);
+    if (existingIdx !== undefined) {
+      groupedActions[existingIdx]?.items.push({ action, variant });
+    } else {
+      groupIndex.set(group, groupedActions.length);
+      groupedActions.push({ groupName: group, items: [{ action, variant }] });
+    }
+  }
 
   const previewAttackBonus = (action: ActionDefinition): string => {
     if (!action.attackBonusFormula) return "+0";
@@ -132,9 +220,89 @@ export function CombatPanel({
               )}
             </div>
           </div>
+
+          {/* Damage Type Override + Extra Typed Damage Rider */}
+          <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-stone-800/80 pt-2.5 sm:grid-cols-3">
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                Tipo de Dano (ex.: Caixa)
+              </span>
+              <select
+                value={damageTypeOverride}
+                onChange={(e) => setDamageTypeOverride(e.target.value)}
+                className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1.5 text-xs text-stone-200"
+              >
+                <option value="">Padrão da arma</option>
+                {damageTypes.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                Dano Extra (Furtivo/Veneno)
+              </span>
+              <input
+                type="text"
+                value={extraDmgFormula}
+                onChange={(e) => setExtraDmgFormula(e.target.value)}
+                placeholder="ex.: 1d6, 3d6, 2d8"
+                className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-500"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                Tipo do Dano Extra
+              </span>
+              <select
+                value={extraDmgType}
+                onChange={(e) => setExtraDmgType(e.target.value)}
+                className="rounded-lg border border-stone-800 bg-stone-950 px-2 py-1.5 text-xs text-stone-200"
+              >
+                {damageTypes.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Active Equipped Items & Combat Buffs Strip */}
+          {(activeCombatItems.length > 0 || combatBuffs.length > 0) && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-stone-800/80 pt-2 text-[11px]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                Ativos nas rolagens:
+              </span>
+              {activeCombatItems.map((item) => (
+                <span
+                  key={item.id}
+                  className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200"
+                >
+                  ✓ {item.name}
+                </span>
+              ))}
+              {combatBuffs.map((buff) => (
+                <button
+                  key={buff.id}
+                  type="button"
+                  onClick={() => onToggleEffect?.(buff.id)}
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
+                    buff.enabled
+                      ? "border border-amber-500/40 bg-amber-500/15 text-amber-200"
+                      : "border border-stone-800 bg-stone-950 text-stone-500 hover:text-stone-300"
+                  }`}
+                >
+                  {buff.enabled ? "✓" : "○"} {buff.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* 1-Tap Actions */}
+        {/* 1-Tap Actions (Grouped by Weapon) */}
         <div className="flex flex-col gap-2.5">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
@@ -153,54 +321,122 @@ export function CombatPanel({
             </button>
           </div>
 
-          {actions.map((action) => (
-            <div
-              key={action.id}
-              className="flex items-stretch gap-2 rounded-2xl border border-stone-800 bg-stone-900/80 p-2.5"
-            >
-              <button
-                type="button"
-                onClick={() => onRollAttack(action)}
-                className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/70 px-3 py-2.5 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-stone-100">{action.name}</span>
-                  <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-sm font-bold text-amber-300">
-                    {previewAttackBonus(action)}
-                  </span>
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
-                  <span>
-                    {action.damageFormula} {action.damageType}
-                  </span>
-                  {action.criticalThreshold && action.criticalThreshold < 20 && (
-                    <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
-                      Crit {action.criticalThreshold}–20
-                    </span>
-                  )}
-                </div>
-              </button>
+          {groupedActions.map((grp) =>
+            grp.items.length === 1 && grp.items[0] ? (
+              (() => {
+                const action = grp.items[0].action;
+                return (
+                  <div
+                    key={action.id}
+                    className="flex items-stretch gap-2 rounded-2xl border border-stone-800 bg-stone-900/80 p-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onRollAttack(action)}
+                      className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/70 px-3 py-2.5 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-stone-100">{action.name}</span>
+                        <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-sm font-bold text-amber-300">
+                          {previewAttackBonus(action)}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
+                        <span>
+                          {action.damageFormula} {damageTypeOverride || action.damageType}
+                        </span>
+                        {action.criticalThreshold && action.criticalThreshold < 20 && (
+                          <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
+                            Crit {action.criticalThreshold}–20
+                          </span>
+                        )}
+                      </div>
+                    </button>
 
-              {action.damageFormula && (
-                <button
-                  type="button"
-                  onClick={() => onRollDamage(action)}
-                  className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
-                    critDamageMode
-                      ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-                      : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
-                  }`}
-                >
-                  <span className="text-[10px] uppercase tracking-wider opacity-80">
-                    {critDamageMode ? "Crit" : "Dano"}
+                    {action.damageFormula && (
+                      <button
+                        type="button"
+                        onClick={() => onRollDamage(action, buildDamageOverrides())}
+                        className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
+                          critDamageMode
+                            ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                            : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                        }`}
+                      >
+                        <span className="text-[10px] uppercase tracking-wider opacity-80">
+                          {critDamageMode ? "Crit" : "Dano"}
+                        </span>
+                        <span className="mt-0.5 font-mono text-xs">
+                          {action.damageFormula.split(" ")[0]}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              <div
+                key={grp.groupName}
+                className="flex flex-col gap-1.5 rounded-2xl border border-stone-800 bg-stone-900/80 p-3"
+              >
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <span className="font-display text-sm font-bold text-amber-200">
+                    {grp.groupName}
                   </span>
-                  <span className="mt-0.5 font-mono text-xs">
-                    {action.damageFormula.split(" ")[0]}
+                  <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
+                    {grp.items.length} modos
                   </span>
-                </button>
-              )}
-            </div>
-          ))}
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  {grp.items.map(({ action, variant }) => (
+                    <div key={action.id} className="flex items-stretch gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onRollAttack(action)}
+                        className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/80 px-3 py-2 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-stone-100">{variant}</span>
+                          <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-bold text-amber-300">
+                            {previewAttackBonus(action)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
+                          <span>
+                            {action.damageFormula} {damageTypeOverride || action.damageType}
+                          </span>
+                          {action.criticalThreshold && action.criticalThreshold < 20 && (
+                            <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
+                              Crit {action.criticalThreshold}–20
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
+                      {action.damageFormula && (
+                        <button
+                          type="button"
+                          onClick={() => onRollDamage(action, buildDamageOverrides())}
+                          className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
+                            critDamageMode
+                              ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                              : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                          }`}
+                        >
+                          <span className="text-[10px] uppercase tracking-wider opacity-80">
+                            {critDamageMode ? "Crit" : "Dano"}
+                          </span>
+                          <span className="mt-0.5 font-mono text-xs">
+                            {action.damageFormula.split(" ")[0]}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ),
+          )}
         </div>
       </div>
 

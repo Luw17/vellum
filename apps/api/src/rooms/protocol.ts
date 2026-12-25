@@ -90,6 +90,16 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     subtitle: z.string().max(80).optional(),
     isCritical: z.boolean().optional(),
     hidden: z.boolean().optional(),
+    damageTypeOverride: z.string().max(40).optional(),
+    extraDamageParts: z
+      .array(
+        z.object({
+          formula: z.string().max(100),
+          damageType: z.string().max(40),
+          label: z.string().max(60).optional(),
+        }),
+      )
+      .optional(),
     situational: situationalSchema,
   }),
   z.object({
@@ -127,6 +137,21 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     name: z.string().trim().min(1).max(60).optional(),
     hp: z.number().int().min(1).max(9999).optional(),
     ac: z.number().int().min(1).max(50).optional(),
+    initiativeBonus: z.number().int().min(-10).max(30).optional(),
+    resistances: z.array(z.string()).optional(),
+    immunities: z.array(z.string()).optional(),
+    vulnerabilities: z.array(z.string()).optional(),
+    attacks: z
+      .array(
+        z.object({
+          id: z.string().optional(),
+          name: z.string().min(1).max(80),
+          attackBonus: z.number().int(),
+          damageFormula: z.string().min(1).max(100),
+          damageType: z.string().min(1).max(40),
+        }),
+      )
+      .optional(),
   }),
   z.object({
     type: z.literal("gm_remove_npc"),

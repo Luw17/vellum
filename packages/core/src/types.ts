@@ -301,6 +301,18 @@ export interface CatalogItem {
   createdAt: string;
 }
 
+export interface DamagePart {
+  formula: string;
+  damageType: string;
+  label?: string;
+}
+
+export interface DamageBreakdownEntry {
+  damageType: string;
+  total: number;
+  label?: string;
+}
+
 export interface ActionDefinition {
   id: string;
   name: string;
@@ -310,6 +322,8 @@ export interface ActionDefinition {
   criticalThreshold?: number;
   damageFormula?: string;
   damageType?: string;
+  /** Optional structured damage parts by type (enables per-type damage breakdown on rolls) */
+  damageParts?: DamagePart[];
   description?: string;
 }
 
@@ -879,4 +893,36 @@ export interface RollResult {
   isCritical: boolean;
   isFumble: boolean;
   advantageUsed?: AdvantageMode;
+  /** Optional subtotal grouped by damage type (e.g. piercing: 14, lightning: 9) */
+  damageBreakdown?: DamageBreakdownEntry[];
+}
+
+export interface MonsterAttack {
+  id: string;
+  name: string;
+  attackBonus: number;
+  damageFormula: string;
+  damageType: string;
+  description?: string;
+}
+
+export interface CatalogMonster {
+  id: string;
+  name: string;
+  size?: RaceSize;
+  creatureType?: string;
+  cr?: string;
+  hpMax: number;
+  ac: number;
+  initiativeBonus: number;
+  speed?: number;
+  resistances?: string[];
+  immunities?: string[];
+  vulnerabilities?: string[];
+  attacks: MonsterAttack[];
+  notes?: string;
+  tags: string[];
+  isSystem: boolean;
+  createdBy?: string;
+  createdAt: string;
 }

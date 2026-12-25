@@ -7,6 +7,8 @@ import type {
   AdvantageMode,
   BaseCharacter,
   ClassDefinition,
+  DamageBreakdownEntry,
+  DamagePart,
   Effect,
   EffectiveCharacter,
   EffectiveDamageDefense,
@@ -120,6 +122,10 @@ export interface DamageRollInput {
   label: string;
   baseFormula: string;
   damageType: string;
+  /** Optional extra typed damage parts (e.g. elemental infusion, sneak attack, poison) */
+  extraParts?: DamagePart[];
+  /** Optional override for the primary damage type (e.g. Energy Ammo Box) */
+  damageTypeOverride?: string;
   tags?: string[];
   effects?: Effect[];
   context?: FormulaContext;
@@ -135,7 +141,8 @@ export function rollDamage(input: DamageRollInput): RollResult {
   const rng = input.rng ?? defaultRng;
   const isCritical = input.isCritical ?? false;
   const critMult = isCritical ? (input.criticalDiceMultiplier ?? 2) : 1;
-  const tags = Array.from(new Set(["damage", input.damageType, ...(input.tags ?? [])]));
+  const primaryType = input.damageTypeOverride?.trim() || input.damageType;
+  const tags = Array.from(new Set(["damage", primaryType, ...(input.tags ?? [])]));
 
   const pipeline = runModifierPipeline({
     target: "roll:damage",
@@ -152,6 +159,35 @@ export function rollDamage(input: DamageRollInput): RollResult {
   let total = pipeline.total;
   const dice = [...pipeline.dice];
   const steps: PipelineStep[] = [...pipeline.steps];
+  const breakdownMap = new Map<string, number>();
+  const addBreakdown = (type: string, amount: number) => {
+    const key = type.trim().toLowerCase() || "untyped";
+    breakdownMap.set(key, (breakdownMap.get(key) ?? 0) + amount);
+  };
+  addBreakdown(primaryType, Math.max(0, Math.floor(pipeline.total)));
+
+  for (const part of input.extraParts ?? []) {
+    if (!part.formula.trim()) continue;
+    const partEval = evaluateFormula(part.formula, {
+      context: input.context,
+      diceVars: input.diceVars,
+      rng,
+      criticalDiceMultiplier: critMult,
+    });
+    const partVal = Math.max(0, Math.floor(partEval.total));
+    total += partVal;
+    dice.push(...partEval.dice);
+    steps.push({
+      source: "damage:part",
+      label: part.label ? `${part.label} (${part.damageType})` : `Dano ${part.damageType}`,
+      phase: "flat",
+      formula: part.formula,
+      value: partVal,
+      applied: true,
+      dice: partEval.dice.length > 0 ? partEval.dice : undefined,
+    });
+    addBreakdown(part.damageType, partVal);
+  }
 
   if (input.situational?.formula && input.situational.formula.trim() !== "") {
     const sitEval = evaluateFormula(input.situational.formula, {
@@ -171,9 +207,14 @@ export function rollDamage(input: DamageRollInput): RollResult {
       applied: true,
       dice: sitEval.dice.length > 0 ? sitEval.dice : undefined,
     });
+    addBreakdown(primaryType, Math.floor(sitEval.total));
   }
 
   total = Math.max(0, Math.floor(total));
+
+  const damageBreakdown: DamageBreakdownEntry[] = Array.from(breakdownMap.entries())
+    .map(([damageType, val]) => ({ damageType, total: Math.max(0, Math.floor(val)) }))
+    .filter((entry) => entry.total > 0);
 
   // Optional target defense calculation (immunity -> flat reduction -> resistance/vulnerability)
   if (input.targetDefense) {
@@ -244,6 +285,7 @@ export function rollDamage(input: DamageRollInput): RollResult {
     steps,
     isCritical,
     isFumble: false,
+    damageBreakdown: damageBreakdown.length > 0 ? damageBreakdown : undefined,
   };
 }
 
@@ -350,17 +392,33 @@ export function rollActionDamage(
     criticalDiceMultiplier?: number;
     targetDefense?: EffectiveDamageDefense;
     situational?: SituationalModifier;
+    damageTypeOverride?: string;
+    extraParts?: DamagePart[];
     rng?: Rng;
   } = {},
 ): RollResult {
-  if (!action.damageFormula) {
+  if (!action.damageFormula && (!action.damageParts || action.damageParts.length === 0)) {
     throw new Error(`Action "${action.name}" does not define a damageFormula`);
   }
   const effects = collectCharacterEffects(base, options.classCatalog);
+  const hasStructured = Boolean(action.damageParts && action.damageParts.length > 0);
+  const primaryFormula = hasStructured
+    ? (action.damageParts?.[0]?.formula ?? action.damageFormula ?? "1d4")
+    : (action.damageFormula ?? "1d4");
+  const primaryType = hasStructured
+    ? (action.damageParts?.[0]?.damageType ?? action.damageType ?? "bludgeoning")
+    : (action.damageType ?? "bludgeoning");
+  const combinedExtras: DamagePart[] = [
+    ...(hasStructured ? (action.damageParts?.slice(1) ?? []) : []),
+    ...(options.extraParts ?? []),
+  ];
+
   return rollDamage({
     label: `${action.name} (Dano)`,
-    baseFormula: action.damageFormula,
-    damageType: action.damageType ?? "bludgeoning",
+    baseFormula: primaryFormula,
+    damageType: primaryType,
+    damageTypeOverride: options.damageTypeOverride,
+    extraParts: combinedExtras.length > 0 ? combinedExtras : undefined,
     tags: action.tags,
     effects,
     context: effective.variables,

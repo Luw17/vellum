@@ -1,13 +1,14 @@
 import {
   type BaseCharacter,
+  type CatalogMonster,
   type ClassDefinition,
   type CombatState,
   DND5E_BASE_RULESET,
   type Effect,
-  STARTER_NPC_TEMPLATES,
   computeEffectiveCharacter,
 } from "@vellum/core";
 import { useState } from "react";
+import type { CreateCustomMonsterPayload } from "../hooks/useMonsterCatalog.js";
 import type { RoomParticipant } from "../types.js";
 
 interface GmPanelProps {
@@ -16,6 +17,8 @@ interface GmPanelProps {
   npcIds: string[];
   combat: CombatState;
   classCatalog: Record<string, ClassDefinition>;
+  catalogMonsters: CatalogMonster[];
+  currentUsername?: string;
   hiddenRollMode: boolean;
   onToggleHiddenRollMode: () => void;
   onToggleEffect: (characterId: string, effectId: string) => void;
@@ -24,7 +27,26 @@ interface GmPanelProps {
   onStartCombat: () => void;
   onEndCombat: () => void;
   onNextTurn: () => void;
-  onSpawnNpc: (spec: { templateId?: string; name?: string; hp?: number; ac?: number }) => void;
+  onSpawnNpc: (spec: {
+    templateId?: string;
+    name?: string;
+    hp?: number;
+    ac?: number;
+    initiativeBonus?: number;
+    resistances?: string[];
+    immunities?: string[];
+    vulnerabilities?: string[];
+    attacks?: Array<{
+      id?: string;
+      name: string;
+      attackBonus: number;
+      damageFormula: string;
+      damageType: string;
+    }>;
+  }) => void;
+  onCreateCatalogMonster: (payload: CreateCustomMonsterPayload) => Promise<CatalogMonster>;
+  onDeleteCatalogMonster: (monsterId: string) => Promise<void>;
+  onRollNpcAction: (characterId: string, actionId: string, kind: "attack" | "damage") => void;
   onRemoveNpc: (characterId: string) => void;
   onApplyDamage: (characterId: string, amount: number, damageType: string) => void;
 }
@@ -35,6 +57,8 @@ export function GmPanel({
   npcIds,
   combat,
   classCatalog,
+  catalogMonsters,
+  currentUsername,
   hiddenRollMode,
   onToggleHiddenRollMode,
   onToggleEffect,
@@ -44,6 +68,9 @@ export function GmPanel({
   onEndCombat,
   onNextTurn,
   onSpawnNpc,
+  onCreateCatalogMonster,
+  onDeleteCatalogMonster,
+  onRollNpcAction,
   onRemoveNpc,
   onApplyDamage,
 }: GmPanelProps) {
@@ -54,8 +81,89 @@ export function GmPanel({
   const [damageAmount, setDamageAmount] = useState("8");
   const [damageType, setDamageType] = useState("slashing");
 
+  // Custom Monster Creator state
+  const [creatingMonster, setCreatingMonster] = useState(false);
+  const [monSearch, setMonSearch] = useState("");
+  const [monName, setMonName] = useState("");
+  const [monHp, setMonHp] = useState("45");
+  const [monAc, setMonAc] = useState("15");
+  const [monInit, setMonInit] = useState("2");
+  const [monCr, setMonCr] = useState("");
+  const [monResist, setMonResist] = useState("");
+  const [monAtkName, setMonAtkName] = useState("Garra / Espada");
+  const [monAtkBonus, setMonAtkBonus] = useState("5");
+  const [monAtkDmg, setMonAtkDmg] = useState("1d8 + 3");
+  const [monAtkType, setMonAtkType] = useState("slashing");
+  const [monNotes, setMonNotes] = useState("");
+  const [savingMon, setSavingMon] = useState(false);
+
   const charList = Object.values(characters);
   const npcSet = new Set(npcIds);
+
+  const filteredMonsters = catalogMonsters.filter((m) =>
+    !monSearch.trim()
+      ? true
+      : `${m.name} ${m.cr ?? ""} ${m.creatureType ?? ""} ${m.notes ?? ""}`
+          .toLowerCase()
+          .includes(monSearch.trim().toLowerCase()),
+  );
+
+  const spawnFromCatalog = (m: CatalogMonster) => {
+    onSpawnNpc({
+      name: m.name,
+      hp: m.hpMax,
+      ac: m.ac,
+      initiativeBonus: m.initiativeBonus,
+      resistances: m.resistances,
+      immunities: m.immunities,
+      vulnerabilities: m.vulnerabilities,
+      attacks: m.attacks.map((a) => ({
+        id: a.id,
+        name: a.name,
+        attackBonus: a.attackBonus,
+        damageFormula: a.damageFormula,
+        damageType: a.damageType,
+      })),
+    });
+  };
+
+  const handleCreateMonster = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!monName.trim()) return;
+    setSavingMon(true);
+    try {
+      const created = await onCreateCatalogMonster({
+        name: monName.trim(),
+        hpMax: Math.max(1, Number.parseInt(monHp, 10) || 20),
+        ac: Math.max(1, Number.parseInt(monAc, 10) || 13),
+        initiativeBonus: Number.parseInt(monInit, 10) || 0,
+        cr: monCr.trim() || undefined,
+        resistances: monResist
+          .split(",")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean),
+        attacks: monAtkName.trim()
+          ? [
+              {
+                name: monAtkName.trim(),
+                attackBonus: Number.parseInt(monAtkBonus, 10) || 0,
+                damageFormula: monAtkDmg.trim() || "1d6",
+                damageType: monAtkType.trim() || "slashing",
+              },
+            ]
+          : [],
+        notes: monNotes.trim() || undefined,
+      });
+      spawnFromCatalog(created);
+      setMonName("");
+      setMonCr("");
+      setMonResist("");
+      setMonNotes("");
+      setCreatingMonster(false);
+    } finally {
+      setSavingMon(false);
+    }
+  };
 
   const handleApplyBuff = (e: React.FormEvent, characterId: string) => {
     e.preventDefault();
@@ -154,23 +262,167 @@ export function GmPanel({
         </div>
       </div>
 
-      {/* Quick NPC Spawner */}
+      {/* Monster Library & Quick Custom Creator */}
       <div className="rounded-xl border border-stone-800 bg-stone-950/90 p-2.5">
-        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-stone-400">
-          Adicionar Inimigo / NPC
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+            Monstros & Inimigos ({catalogMonsters.length})
+          </span>
+          <button
+            type="button"
+            onClick={() => setCreatingMonster((p) => !p)}
+            className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-500/25"
+          >
+            {creatingMonster ? "Cancelar" : "+ Criar Monstro"}
+          </button>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {Object.values(STARTER_NPC_TEMPLATES).map((tpl) => (
+
+        {creatingMonster ? (
+          <form
+            onSubmit={(e) => void handleCreateMonster(e)}
+            className="mt-2.5 flex flex-col gap-2"
+          >
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                type="text"
+                value={monName}
+                onChange={(e) => setMonName(e.target.value)}
+                placeholder="Nome (ex.: Guarda Imperial, Wyvern)"
+                required
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 sm:col-span-2"
+              />
+              <input
+                type="text"
+                value={monCr}
+                onChange={(e) => setMonCr(e.target.value)}
+                placeholder="ND (opcional, ex.: 5)"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                min={1}
+                value={monHp}
+                onChange={(e) => setMonHp(e.target.value)}
+                placeholder="HP Máx"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-rose-300"
+              />
+              <input
+                type="number"
+                min={1}
+                value={monAc}
+                onChange={(e) => setMonAc(e.target.value)}
+                placeholder="CA"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-sky-300"
+              />
+              <input
+                type="number"
+                value={monInit}
+                onChange={(e) => setMonInit(e.target.value)}
+                placeholder="Bônus Inic."
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-amber-300"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <input
+                type="text"
+                value={monAtkName}
+                onChange={(e) => setMonAtkName(e.target.value)}
+                placeholder="Ataque (ex.: Mordida)"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-100"
+              />
+              <input
+                type="number"
+                value={monAtkBonus}
+                onChange={(e) => setMonAtkBonus(e.target.value)}
+                placeholder="Atq (+5)"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-stone-100"
+              />
+              <input
+                type="text"
+                value={monAtkDmg}
+                onChange={(e) => setMonAtkDmg(e.target.value)}
+                placeholder="Dano (2d6+4)"
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-stone-100"
+              />
+              <select
+                value={monAtkType}
+                onChange={(e) => setMonAtkType(e.target.value)}
+                className="rounded-lg border border-stone-800 bg-stone-900 px-1.5 py-1.5 text-xs text-stone-200"
+              >
+                {DND5E_BASE_RULESET.damageTypes.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <input
+              type="text"
+              value={monResist}
+              onChange={(e) => setMonResist(e.target.value)}
+              placeholder="Resistências (opcional, vírgula: fire, slashing)"
+              className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+            />
+            <input
+              type="text"
+              value={monNotes}
+              onChange={(e) => setMonNotes(e.target.value)}
+              placeholder="Notas rápidas / habilidades especiais (opcional)"
+              className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+            />
             <button
-              key={tpl.id}
-              type="button"
-              onClick={() => onSpawnNpc({ templateId: tpl.id })}
-              className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs text-stone-200 hover:border-amber-500/40 hover:text-amber-200"
+              type="submit"
+              disabled={savingMon}
+              className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
             >
-              + {tpl.name}
+              {savingMon ? "Salvando..." : "Salvar na DB & Adicionar à Sala"}
             </button>
-          ))}
-        </div>
+          </form>
+        ) : (
+          <div className="mt-2 flex flex-col gap-2">
+            {catalogMonsters.length > 5 && (
+              <input
+                type="text"
+                value={monSearch}
+                onChange={(e) => setMonSearch(e.target.value)}
+                placeholder="Buscar monstro salvo..."
+                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs text-stone-100"
+              />
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {filteredMonsters.map((m) => (
+                <div
+                  key={m.id}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-200"
+                >
+                  <button
+                    type="button"
+                    onClick={() => spawnFromCatalog(m)}
+                    className="hover:text-amber-300"
+                    title={`HP ${m.hpMax} • CA ${m.ac} • Inic ${m.initiativeBonus >= 0 ? "+" : ""}${m.initiativeBonus}`}
+                  >
+                    + {m.name}
+                    {m.cr ? (
+                      <span className="ml-1 text-[10px] text-stone-500">ND {m.cr}</span>
+                    ) : null}
+                  </button>
+                  {!m.isSystem && m.createdBy === currentUsername && (
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteCatalogMonster(m.id)}
+                      className="ml-0.5 text-stone-500 hover:text-rose-400"
+                      title="Remover da DB"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Characters & NPCs in room */}
@@ -232,6 +484,44 @@ export function GmPanel({
 
                 {isSelected && (
                   <div className="mt-2.5 flex flex-col gap-2.5 border-t border-stone-800 pt-2">
+                    {/* 1-Click NPC Attacks (GM rolls) */}
+                    {isNpc && (char.actions ?? []).length > 0 && (
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          Ataques do Monstro ({hiddenRollMode ? "🔒 Oculta" : "🔓 Pública"})
+                        </span>
+                        {(char.actions ?? []).map((atk) => (
+                          <div
+                            key={atk.id}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-stone-900 px-2 py-1.5 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-stone-100">{atk.name}</span>
+                              <span className="ml-1.5 font-mono text-[10px] text-stone-400">
+                                ({atk.damageFormula} {atk.damageType})
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onRollNpcAction(char.id, atk.id, "attack")}
+                                className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300 hover:bg-amber-500/30"
+                              >
+                                Atq {atk.attackBonusFormula}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRollNpcAction(char.id, atk.id, "damage")}
+                                className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-200 hover:bg-rose-500/30"
+                              >
+                                Dano
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Assisted Damage */}
                     <form
                       onSubmit={(e) => handleApplyDamageSubmit(e, char.id)}

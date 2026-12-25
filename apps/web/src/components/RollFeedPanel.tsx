@@ -218,6 +218,23 @@ export function RollFeedPanel({
                   </div>
                 </div>
 
+                {/* Per-damage-type breakdown pills (for resistances/vulnerabilities) */}
+                {result.damageBreakdown && result.damageBreakdown.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {result.damageBreakdown.map((part) => (
+                      <span
+                        key={`${entry.id}-dmg-${part.damageType}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-200"
+                      >
+                        <span>{part.total}</span>
+                        <span className="text-[10px] font-semibold uppercase text-rose-300/80">
+                          {part.damageType}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 {/* Dice summary */}
                 {result.dice.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">

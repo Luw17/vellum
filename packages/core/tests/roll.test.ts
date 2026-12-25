@@ -125,6 +125,24 @@ describe("roll engine", () => {
       rng: createSequenceRng([6, 6]),
     });
     expect(immuneDmg.total).toBe(0);
+
+    // Multi-type damage breakdown (e.g. piercing weapon + lightning Thunder Monger + fire Ammo Box)
+    const multi = rollDamage({
+      label: "Ira de Degurechaff",
+      baseFormula: "1d8 + 5",
+      damageType: "piercing",
+      extraParts: [
+        { formula: "2d6", damageType: "lightning", label: "Thunder Monger" },
+        { formula: "1d6", damageType: "fire", label: "Caixa de Munição" },
+      ],
+      rng: createSequenceRng([6, 4, 5, 3]),
+    });
+    expect(multi.total).toBe(23);
+    expect(multi.damageBreakdown).toEqual([
+      { damageType: "piercing", total: 11 },
+      { damageType: "lightning", total: 9 },
+      { damageType: "fire", total: 3 },
+    ]);
   });
 
   it("rolls skill checks and saving throws directly from EffectiveCharacter", () => {
