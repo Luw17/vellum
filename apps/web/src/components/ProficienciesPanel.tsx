@@ -8,7 +8,7 @@ import {
   STANDARD_SENSES,
   STANDARD_TOOLS,
   type ToolProficiencyEntry,
-  createEmptyProficiencies,
+  normalizeProficiencies,
 } from "@vellum/core";
 import { useState } from "react";
 import { formatSigned } from "../types.js";
@@ -46,14 +46,7 @@ export function ProficienciesPanel({
   onUpdateProficiencies,
   onRollTool,
 }: ProficienciesPanelProps) {
-  const empty = createEmptyProficiencies();
-  const profs: CharacterProficiencies = {
-    armors: Array.isArray(proficiencies?.armors) ? proficiencies.armors : empty.armors,
-    weapons: Array.isArray(proficiencies?.weapons) ? proficiencies.weapons : empty.weapons,
-    tools: Array.isArray(proficiencies?.tools) ? proficiencies.tools : empty.tools,
-    languages: Array.isArray(proficiencies?.languages) ? proficiencies.languages : empty.languages,
-    senses: Array.isArray(proficiencies?.senses) ? proficiencies.senses : empty.senses,
-  };
+  const profs = normalizeProficiencies(proficiencies);
 
   const [customWeapon, setCustomWeapon] = useState("");
   const [selectedStdTool, setSelectedStdTool] = useState(STANDARD_TOOLS[0]?.id ?? "thieves_tools");
@@ -509,7 +502,7 @@ export function ProficienciesPanel({
             {profs.tools.map((tool) => {
               const attrId = toolAttrOverrides[tool.id] ?? tool.defaultAttribute;
               const bonus = previewToolBonus(tool, attrId);
-              const meta = PROF_META[tool.proficiency];
+              const meta = PROF_META[tool.proficiency] ?? PROF_META.proficient;
               return (
                 <div
                   key={tool.id}

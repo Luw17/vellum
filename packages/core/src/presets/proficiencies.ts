@@ -74,17 +74,102 @@ export function createEmptyProficiencies(): CharacterProficiencies {
   };
 }
 
+function normalizeArmorEntry(raw: unknown): ArmorType | null {
+  if (raw === "light" || raw === "medium" || raw === "heavy" || raw === "shield") return raw;
+  if (typeof raw !== "string") return null;
+  const s = raw.toLowerCase();
+  if (s.includes("leve") || s.includes("light")) return "light";
+  if (s.includes("média") || s.includes("media") || s.includes("medium")) return "medium";
+  if (s.includes("pesada") || s.includes("heavy")) return "heavy";
+  if (s.includes("escudo") || s.includes("shield")) return "shield";
+  return null;
+}
+
+function normalizeToolEntry(raw: unknown, idx: number): ToolProficiencyEntry | null {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const isExpertise = /\b(expertise|especializa)/i.test(trimmed);
+    const cleanName = trimmed.replace(/\s*\((expertise|especializa[^)]*)\)\s*/gi, "").trim();
+    const matched = STANDARD_TOOLS.find(
+      (t) =>
+        cleanName.toLowerCase().includes(t.name.toLowerCase()) ||
+        t.name.toLowerCase().includes(cleanName.toLowerCase()),
+    );
+    return {
+      id: matched?.id ?? `tool-str-${idx}-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+      name: cleanName || trimmed,
+      defaultAttribute: matched?.defaultAttribute ?? "int",
+      proficiency: isExpertise ? "expertise" : "proficient",
+    };
+  }
+  if (raw && typeof raw === "object") {
+    const obj = raw as Partial<ToolProficiencyEntry>;
+    const validProf: ProficiencyLevel =
+      obj.proficiency === "none" ||
+      obj.proficiency === "half" ||
+      obj.proficiency === "proficient" ||
+      obj.proficiency === "expertise"
+        ? obj.proficiency
+        : "proficient";
+    return {
+      id: typeof obj.id === "string" && obj.id ? obj.id : `tool-${idx}`,
+      name: typeof obj.name === "string" && obj.name ? obj.name : "Ferramenta",
+      defaultAttribute:
+        typeof obj.defaultAttribute === "string" && obj.defaultAttribute
+          ? obj.defaultAttribute
+          : "dex",
+      proficiency: validProf,
+    };
+  }
+  return null;
+}
+
+/**
+ * Safely normalizes partial or legacy/MCP-imported proficiencies objects
+ * (e.g. tools imported as plain strings or armor under singular `armor` key).
+ */
+export function normalizeProficiencies(
+  raw?: CharacterProficiencies | Record<string, unknown>,
+): CharacterProficiencies {
+  if (!raw || typeof raw !== "object") return createEmptyProficiencies();
+  const obj = raw as Record<string, unknown>;
+  const rawArmors = Array.isArray(obj.armors)
+    ? obj.armors
+    : Array.isArray(obj.armor)
+      ? obj.armor
+      : [];
+  const armors = Array.from(
+    new Set(rawArmors.map(normalizeArmorEntry).filter((a): a is ArmorType => a !== null)),
+  );
+  const weapons = Array.isArray(obj.weapons)
+    ? obj.weapons.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
+    : [];
+  const tools = Array.isArray(obj.tools)
+    ? obj.tools
+        .map((t, idx) => normalizeToolEntry(t, idx))
+        .filter((t): t is ToolProficiencyEntry => t !== null)
+    : [];
+  const languages = Array.isArray(obj.languages)
+    ? obj.languages.filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+    : ["Comum"];
+  const senses = Array.isArray(obj.senses)
+    ? obj.senses.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+    : [];
+  return { armors, weapons, tools, languages, senses };
+}
+
 export function isProficientWithArmor(
   armorType: ArmorType,
   proficiencies?: CharacterProficiencies,
 ): boolean {
-  const armors = Array.isArray(proficiencies?.armors) ? proficiencies.armors : [];
-  const weapons = Array.isArray(proficiencies?.weapons) ? proficiencies.weapons : [];
+  if (!proficiencies) return true;
+  const norm = normalizeProficiencies(proficiencies);
   // If character hasn't configured proficiencies yet, don't nag with warnings
-  if (!proficiencies || (armors.length === 0 && weapons.length === 0)) {
+  if (norm.armors.length === 0 && norm.weapons.length === 0) {
     return true;
   }
-  return armors.includes(armorType);
+  return norm.armors.includes(armorType);
 }
 
 export function isProficientWithWeapon(
@@ -94,11 +179,12 @@ export function isProficientWithWeapon(
 ): boolean {
   // Explicit per-item override always wins
   if (weapon.proficient === false) return false;
-  const weapons = Array.isArray(proficiencies?.weapons) ? proficiencies.weapons : [];
+  if (!proficiencies) return true;
+  const norm = normalizeProficiencies(proficiencies);
   // If character hasn't configured weapon proficiencies yet, default to proficient
-  if (!proficiencies || weapons.length === 0) return true;
+  if (norm.weapons.length === 0) return true;
 
-  const list = weapons.map((w) => w.trim().toLowerCase());
+  const list = norm.weapons.map((w) => w.trim().toLowerCase());
   const isSimple =
     weapon.weaponCategory === "simple_melee" || weapon.weaponCategory === "simple_ranged";
   const isMartial =
