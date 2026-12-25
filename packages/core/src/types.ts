@@ -45,6 +45,29 @@ export interface CharacterClassEntry {
   subclassId?: string;
 }
 
+export interface SubclassDefinition {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface ClassResourceDefinition {
+  id: string;
+  name: string;
+  minLevel: number;
+  maxFormula: string;
+  resetOn: ResourceResetRule;
+  subclassId?: string;
+}
+
+export interface ClassSpellcastingSpec {
+  ability: string;
+  progression: "full" | "half" | "third" | "pact";
+  preparationMode?: "prepared" | "known";
+  /** Minimum class level when spellcasting unlocks (default 1; Paladin/Ranger = 2) */
+  minLevel?: number;
+}
+
 export interface ClassFeatureDefinition {
   id: string;
   name: string;
@@ -57,15 +80,62 @@ export interface ClassFeatureDefinition {
 export interface ClassDefinition {
   id: string;
   name: string;
+  description?: string;
   hitDie: number;
+  primaryAbility?: string;
   tags: string[];
   savingThrowProficiencies: string[];
+  armorProficiencies?: ArmorType[];
+  weaponProficiencies?: string[];
+  subclassLevel?: number;
+  subclasses?: SubclassDefinition[];
+  spellcasting?: ClassSpellcastingSpec;
+  resources?: ClassResourceDefinition[];
   features: ClassFeatureDefinition[];
+  isSystem?: boolean;
+  createdBy?: string;
+  createdAt?: string;
 }
 
 export type EquipmentCategory = "weapon" | "armor" | "shield" | "accessory" | "gear";
 
 export type ArmorType = "light" | "medium" | "heavy" | "shield";
+
+export type WeaponCategory = "simple_melee" | "simple_ranged" | "martial_melee" | "martial_ranged";
+
+export type WeaponProperty =
+  | "finesse"
+  | "light"
+  | "heavy"
+  | "two_handed"
+  | "versatile"
+  | "reach"
+  | "thrown"
+  | "ammunition"
+  | "loading";
+
+export interface WeaponSpec {
+  weaponCategory: WeaponCategory;
+  /** Primary damage dice, e.g. "1d8", "2d6" */
+  damageFormula: string;
+  /** Optional versatile two-handed damage dice, e.g. "1d10" */
+  versatileDamageFormula?: string;
+  damageType: string;
+  properties: WeaponProperty[];
+  /** Optional range string, e.g. "24/96 m" or "6/18 m" */
+  range?: string;
+  /** Magic bonus applied to both attack and damage rolls (e.g. +1, +2, +3) */
+  magicBonus?: number;
+  /** Optional extra elemental/bonus damage, e.g. "1d6" or "2d6" */
+  extraDamageFormula?: string;
+  extraDamageType?: string;
+  /** Optional ability override (e.g. "cha" for Hexblade, "int" for Artificer) */
+  abilityOverride?: string;
+  /** Whether the character is proficient with this weapon (default true) */
+  proficient?: boolean;
+  /** Optional expanded critical threshold (default 20) */
+  criticalThreshold?: number;
+}
 
 export type AccessorySlot =
   | "ring"
@@ -105,6 +175,7 @@ export interface EquipmentItem {
   weightKg?: number;
   costGp?: number;
   armor?: ArmorSpec;
+  weapon?: WeaponSpec;
   effect?: Effect;
 }
 
@@ -121,6 +192,7 @@ export interface CatalogItem {
   weightKg?: number;
   costGp?: number;
   armor?: ArmorSpec;
+  weapon?: WeaponSpec;
   effect?: Effect;
   isSystem: boolean;
   createdBy?: string;
@@ -145,6 +217,12 @@ export interface ResourceState {
   current: number;
   maxFormula: string;
   resetOn: ResourceResetRule;
+  /** Optional dice formula rolled on Long Rest / Dawn (e.g. "1d3", "1d6 + 1") instead of full restore */
+  dawnRollFormula?: string;
+  /** Optional description shown in UI */
+  description?: string;
+  /** If true, tracks an upward counter (e.g. Curse 0/3) instead of spending down */
+  isCounter?: boolean;
 }
 
 export interface EffectDuration {
@@ -242,10 +320,270 @@ export interface Campaign {
   createdAt: string;
 }
 
+export type HpCalculationMode = "fixed" | "rolled" | "manual";
+
+export type SpellSchool =
+  | "abjuration"
+  | "conjuration"
+  | "divination"
+  | "enchantment"
+  | "evocation"
+  | "illusion"
+  | "necromancy"
+  | "transmutation";
+
+export type SpellActionKind = "attack" | "save" | "heal" | "buff" | "utility";
+
+export type SpellComponent = "V" | "S" | "M";
+
+export interface SpellSlotPool {
+  level: number;
+  current: number;
+  max: number;
+  resetOn?: "short_rest" | "long_rest";
+}
+
+export interface PactSlotPool {
+  slotLevel: number;
+  current: number;
+  max: number;
+}
+
+export interface SpellcastingConfig {
+  /** Attribute ID used for spellcasting, e.g. "int", "wis", "cha" */
+  ability: string;
+  /** "prepared" (Wizard/Cleric/Druid/Paladin/Artificer) vs "known" (Bard/Sorcerer/Warlock/Ranger) */
+  preparationMode?: "prepared" | "known";
+  /** Formula for max prepared spells (e.g. "max(1, @spell.mod + @level)") */
+  maxPreparedFormula?: string;
+  /** Optional custom attack bonus formula (default: "@<ability>.mod + @pb") */
+  attackBonusFormula?: string;
+  /** Optional custom save DC formula (default: "8 + @<ability>.mod + @pb") */
+  saveDcFormula?: string;
+  /** Standard spell slots by circle (1..9) */
+  slots: SpellSlotPool[];
+  /** Optional short-rest Pact Magic slots (e.g. Warlock or custom classes) */
+  pactSlots?: PactSlotPool;
+}
+
+export interface SpellDefinition {
+  id: string;
+  catalogSpellId?: string;
+  name: string;
+  /** 0 = Cantrip (Truque), 1..9 = Spell Circle */
+  level: number;
+  school: SpellSchool;
+  castingTime: string;
+  range: string;
+  duration: string;
+  concentration: boolean;
+  ritual: boolean;
+  components: SpellComponent[];
+  materialDescription?: string;
+  actionKind: SpellActionKind;
+  /** Whether spell attack rolls include proficiency bonus (default: true in D&D 5e) */
+  useProficiencyOnAttack?: boolean;
+  /** Optional toggle to add @pb to spell damage/heal rolls (default: false; can be enabled per spell) */
+  addProficiencyToDamage?: boolean;
+  damageFormula?: string;
+  damageType?: string;
+  healFormula?: string;
+  saveAttribute?: string;
+  /** What happens on a successful saving throw (e.g. "Metade do dano", "Nenhum efeito") */
+  saveSuccessEffect?: string;
+  /** Additional dice/bonus added per slot level above base level (e.g. "1d6" or "1d4 + 1") */
+  higherLevelFormula?: string;
+  /** Human-readable explanation of upcasting / higher-level scaling */
+  higherLevelDescription?: string;
+  /** If true (for cantrips), scales base dice count at character levels 5, 11, 17 */
+  cantripScaling?: boolean;
+  /** Optional buff/debuff Effect applied when cast */
+  effect?: Effect;
+  tags: string[];
+  description?: string;
+}
+
+export interface CharacterSpell extends SpellDefinition {
+  prepared?: boolean;
+  alwaysPrepared?: boolean;
+}
+
+export interface CatalogSpell extends SpellDefinition {
+  isSystem: boolean;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export type FeatCategory = "combat" | "magic" | "defense" | "utility" | "custom";
+
+export interface FeatChoiceSpec {
+  /** Player picks 1 attribute from options to increase (and optionally gain save proficiency) */
+  abilityIncrease?: {
+    options: string[];
+    amount: number;
+    grantSaveProficiency?: boolean;
+  };
+  /** Player picks N spells from the Global Spells DB matching level (and optional schools) */
+  spellPicks?: Array<{
+    label: string;
+    count: number;
+    level: number;
+    schools?: SpellSchool[];
+  }>;
+}
+
+export interface FeatDefinition {
+  id: string;
+  catalogFeatId?: string;
+  name: string;
+  category: FeatCategory;
+  prerequisite?: string;
+  tags: string[];
+  description?: string;
+  /** Interactive choices resolved when adding this feat to a character */
+  choices?: FeatChoiceSpec;
+  /** Pipeline Effect (attribute bonuses, HP per level, AC, Initiative, Speed, advantageTags, etc.) */
+  effect?: Effect;
+  /** Optional catalog spell IDs automatically added to the character's Grimoire */
+  grantedSpellIds?: string[];
+  /** Optional saving throw proficiencies granted when taking this feat */
+  grantedSaveProficiencies?: string[];
+  /** Optional resource granted (e.g. Luck Points) */
+  grantedResource?: {
+    id: string;
+    name: string;
+    maxFormula: string;
+    resetOn: ResourceResetRule;
+  };
+}
+
+export interface CharacterFeat extends FeatDefinition {
+  enabled: boolean;
+}
+
+export interface CatalogFeat extends FeatDefinition {
+  isSystem: boolean;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export interface ToolProficiencyEntry {
+  id: string;
+  name: string;
+  defaultAttribute: string;
+  proficiency: ProficiencyLevel;
+}
+
+export interface CharacterProficiencies {
+  armors: ArmorType[];
+  /** Weapon categories ("simple", "martial") or specific weapon names/ids */
+  weapons: string[];
+  tools: ToolProficiencyEntry[];
+  languages: string[];
+  senses?: string[];
+}
+
+export type RaceSize = "tiny" | "small" | "medium" | "large";
+
+export interface RaceTraitDefinition {
+  id: string;
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  effect?: Effect;
+}
+
+export interface RaceDefinition {
+  id: string;
+  name: string;
+  size: RaceSize;
+  /** Base walking speed in meters (e.g. 9 for 30ft, 7.5 for 25ft, 10.5 for 35ft) */
+  baseSpeed: number;
+  /** Optional default attribute bonuses (e.g. { dex: 2, int: 1 }) */
+  abilityBonuses?: Record<string, number>;
+  languages: string[];
+  senses?: string[];
+  armorProficiencies?: ArmorType[];
+  weaponProficiencies?: string[];
+  skillProficiencies?: string[];
+  grantedSpellIds?: string[];
+  traits: RaceTraitDefinition[];
+  tags: string[];
+  description?: string;
+}
+
+export interface CatalogRace extends RaceDefinition {
+  isSystem: boolean;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export interface HpLevelGain {
+  level: number;
+  classId: string;
+  hitDie: number;
+  /** Base die gain for this level (without CON modifier). Level 1 is always hitDie. */
+  roll: number;
+}
+
+export type InventoryCategory =
+  | "consumable"
+  | "ammo"
+  | "bomb"
+  | "potion"
+  | "food"
+  | "material"
+  | "book"
+  | "misc";
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  quantity: number;
+  /** Optional unit label (e.g. "m", "g", "frascos") */
+  unit?: string;
+  category: InventoryCategory;
+  description?: string;
+  weightKg?: number;
+  tags?: string[];
+  /** Optional dice formula rolled when using 1 unit (e.g. "3d6 + @int.mod + @pb" or "2d4 + 2") */
+  rollFormula?: string;
+  damageType?: string;
+}
+
+export interface CurrencyWallet {
+  cp: number;
+  sp: number;
+  ep: number;
+  gp: number;
+  pp: number;
+}
+
+export interface CompanionEntry {
+  id: string;
+  name: string;
+  kind: string;
+  status: "active" | "resting" | "deceased";
+  hpCurrent?: number;
+  hpMax?: number;
+  ac?: number;
+  notes?: string;
+}
+
+export type CharacterNoteCategory = "combat" | "recipes" | "legacy" | "lore" | "general";
+
+export interface CharacterNote {
+  id: string;
+  title: string;
+  category: CharacterNoteCategory;
+  content: string;
+}
+
 export interface BaseCharacter {
   id: string;
   campaignId?: string;
   name: string;
+  avatarUrl?: string;
   rulesetId: string;
   xp?: number;
   classes: CharacterClassEntry[];
@@ -256,6 +594,9 @@ export interface BaseCharacter {
     current: number;
     maxBase: number;
     temp: number;
+    mode?: HpCalculationMode;
+    levelGains?: HpLevelGain[];
+    manualBonus?: number;
   };
   baseSpeed?: number;
   baseAcFormula?: string;
@@ -263,7 +604,23 @@ export interface BaseCharacter {
   resources: ResourceState[];
   activeEffects: Effect[];
   equipment?: EquipmentItem[];
+  inventory?: InventoryItem[];
+  currency?: CurrencyWallet;
+  companions?: CompanionEntry[];
+  notes?: CharacterNote[];
   actions?: ActionDefinition[];
+  spellcasting?: SpellcastingConfig;
+  spells?: CharacterSpell[];
+  feats?: CharacterFeat[];
+  proficiencies?: CharacterProficiencies;
+  raceId?: string;
+  raceName?: string;
+  size?: RaceSize;
+  raceTraits?: RaceTraitDefinition[];
+  concentratingOn?: {
+    spellId: string;
+    spellName: string;
+  };
 }
 
 export type FormulaContext = Record<string, number>;
@@ -332,6 +689,9 @@ export interface EffectiveResource {
   current: number;
   max: number;
   resetOn: ResourceResetRule;
+  dawnRollFormula?: string;
+  description?: string;
+  isCounter?: boolean;
 }
 
 export interface EffectiveDamageDefense {
@@ -363,6 +723,23 @@ export interface EffectiveCharacter {
   attunement: {
     used: number;
     max: number;
+  };
+  spellcasting?: {
+    ability: string;
+    abilityMod: number;
+    preparationMode: "prepared" | "known";
+    maxPrepared?: number;
+    preparedCount: number;
+    spellAttackBonus: number;
+    spellSaveDc: number;
+    attackSteps: PipelineStep[];
+    dcSteps: PipelineStep[];
+    slots: SpellSlotPool[];
+    pactSlots?: PactSlotPool;
+    concentratingOn?: {
+      spellId: string;
+      spellName: string;
+    };
   };
   hp: {
     current: number;

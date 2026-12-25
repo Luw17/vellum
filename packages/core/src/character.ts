@@ -1,4 +1,5 @@
 import { evaluateFormula } from "./formula/evaluator.js";
+import { computeBaseHpFromProgression } from "./hp.js";
 import { runModifierPipeline } from "./pipeline.js";
 import { buildArmorEffect, countAttunedItems } from "./presets/armors.js";
 import type {
@@ -55,7 +56,19 @@ export function collectCharacterEffects(
     }
   }
 
-  // 3. Active buffs / debuffs / toggleable features
+  // 3. Effects from enabled Race Traits (attribute bonuses, resistances, Dwarven Toughness, etc.)
+  for (const trait of base.raceTraits ?? []) {
+    if (trait.enabled === false || !trait.effect) continue;
+    collected.push({ ...trait.effect, enabled: true });
+  }
+
+  // 4. Effects from enabled Feats (Tough, Alert, Mobile, War Caster, GWM, etc.)
+  for (const feat of base.feats ?? []) {
+    if (!feat.enabled || !feat.effect) continue;
+    collected.push({ ...feat.effect, enabled: true });
+  }
+
+  // 5. Active buffs / debuffs / toggleable features
   collected.push(...base.activeEffects);
 
   return collected;
@@ -80,10 +93,7 @@ export function computeEffectiveCharacter(
   options: ComputeCharacterOptions = {},
 ): EffectiveCharacter {
   const allEffects = collectCharacterEffects(base, options.classCatalog);
-  const totalLevel = Math.max(
-    1,
-    base.classes.reduce((sum, entry) => sum + Math.max(0, entry.level), 0),
-  );
+  const totalLevel = base.classes.reduce((sum, entry) => sum + Math.max(0, entry.level), 0);
 
   // Seed variables with level and per-class levels
   const variables: FormulaContext = {
@@ -94,7 +104,9 @@ export function computeEffectiveCharacter(
       (variables[`class.${entry.classId}.level`] ?? 0) + entry.level;
   }
 
-  const pbEval = evaluateFormula(ruleset.proficiencyBonusFormula, { context: variables });
+  const pbEval = evaluateFormula(ruleset.proficiencyBonusFormula, {
+    context: { ...variables, level: Math.max(1, totalLevel) },
+  });
   const proficiencyBonus = Math.floor(pbEval.total);
   variables.pb = proficiencyBonus;
 
@@ -129,16 +141,22 @@ export function computeEffectiveCharacter(
   }
 
   // 2. HP & Resources
+  const conMod = attributes.con?.mod ?? 0;
+  const computedBaseHp = computeBaseHpFromProgression(base, conMod, options.classCatalog);
   const hpMaxResult = runModifierPipeline({
     target: "resource:hp.max",
-    baseFormula: String(base.hp.maxBase),
+    baseFormula: String(computedBaseHp.total),
     baseLabel: "HP Máximo Base",
     tags: ["resource", "hp"],
     effects: allEffects,
     context: variables,
   });
 
-  const hpMax = Math.max(1, Math.floor(hpMaxResult.total));
+  const hpMaxSteps = [...computedBaseHp.steps, ...hpMaxResult.steps.slice(1)];
+  const hpMax =
+    totalLevel === 0 && computedBaseHp.mode !== "manual"
+      ? Math.max(0, Math.floor(hpMaxResult.total))
+      : Math.max(1, Math.floor(hpMaxResult.total));
   variables["hp.max"] = hpMax;
   variables["hp.current"] = base.hp.current;
   variables["hp.temp"] = base.hp.temp;
@@ -160,15 +178,28 @@ export function computeEffectiveCharacter(
       current: res.current,
       max,
       resetOn: res.resetOn,
+      dawnRollFormula: res.dawnRollFormula,
+      description: res.description,
+      isCounter: res.isCounter,
     };
     variables[`resource.${res.id}.current`] = res.current;
     variables[`resource.${res.id}.max`] = max;
   }
 
   // 3. Saving Throws
+  const featSaveProfs = new Set<string>();
+  for (const feat of base.feats ?? []) {
+    if (!feat.enabled) continue;
+    for (const saveId of feat.grantedSaveProficiencies ?? []) {
+      featSaveProfs.add(saveId);
+    }
+  }
+
   const savingThrows: Record<string, EffectiveSavingThrow> = {};
   for (const attrDef of ruleset.attributes) {
-    const prof = base.savingThrows[attrDef.id] ?? "none";
+    const baseProf = base.savingThrows[attrDef.id] ?? "none";
+    const prof: ProficiencyLevel =
+      baseProf === "none" && featSaveProfs.has(attrDef.id) ? "proficient" : baseProf;
     const profBonus = computeProficiencyValue(prof, proficiencyBonus);
     const attrMod = attributes[attrDef.id]?.mod ?? 0;
 
@@ -273,9 +304,10 @@ export function computeEffectiveCharacter(
   const perceptionBonus = skills.perception?.bonus ?? attributes.wis?.mod ?? 0;
   const passivePerception = 10 + perceptionBonus;
 
+  const effectiveSpeed = Math.max(0, Math.round(speedResult.total * 2) / 2);
   variables.ac = Math.floor(acResult.total);
   variables.initiative = Math.floor(initiativeResult.total);
-  variables.speed = Math.floor(speedResult.total);
+  variables.speed = effectiveSpeed;
 
   // 6. Damage Defenses & Advantage/Disadvantage tags
   const defenses: Record<string, EffectiveDamageDefense> = {};
@@ -317,6 +349,69 @@ export function computeEffectiveCharacter(
   const attunementMax = Math.max(0, Math.floor(attunementMaxResult.total));
   const attunementUsed = countAttunedItems(base.equipment ?? []);
 
+  // 7. Spellcasting (data-driven: works for any ability or custom class)
+  const sc = base.spellcasting;
+  let effectiveSpellcasting: EffectiveCharacter["spellcasting"];
+  if (sc) {
+    const abilityMod = attributes[sc.ability]?.mod ?? 0;
+    variables["spell.mod"] = abilityMod;
+
+    const atkResult = runModifierPipeline({
+      target: "spell:attack",
+      baseFormula: sc.attackBonusFormula ?? `@${sc.ability}.mod + @pb`,
+      baseLabel: "Ataque Mágico Base",
+      tags: ["spell", "spell:attack"],
+      effects: allEffects,
+      context: variables,
+    });
+
+    const dcResult = runModifierPipeline({
+      target: "spell:dc",
+      baseFormula: sc.saveDcFormula ?? `8 + @${sc.ability}.mod + @pb`,
+      baseLabel: "CD de Magia Base",
+      tags: ["spell", "spell:dc"],
+      effects: allEffects,
+      context: variables,
+    });
+
+    const spellAttackBonus = Math.floor(atkResult.total);
+    const spellSaveDc = Math.floor(dcResult.total);
+    variables["spell.attack"] = spellAttackBonus;
+    variables["spell.dc"] = spellSaveDc;
+
+    const preparationMode = sc.preparationMode ?? "prepared";
+    let maxPrepared: number | undefined;
+    if (preparationMode === "prepared") {
+      const prepFormula = sc.maxPreparedFormula?.trim() || "max(1, @spell.mod + @level)";
+      try {
+        maxPrepared = Math.max(
+          1,
+          Math.floor(evaluateFormula(prepFormula, { context: variables }).total),
+        );
+      } catch {
+        maxPrepared = Math.max(1, abilityMod + totalLevel);
+      }
+    }
+    const preparedCount = (base.spells ?? []).filter(
+      (s) => s.level > 0 && s.prepared && !s.alwaysPrepared,
+    ).length;
+
+    effectiveSpellcasting = {
+      ability: sc.ability,
+      abilityMod,
+      preparationMode,
+      maxPrepared,
+      preparedCount,
+      spellAttackBonus,
+      spellSaveDc,
+      attackSteps: atkResult.steps,
+      dcSteps: dcResult.steps,
+      slots: sc.slots.map((s) => ({ ...s })),
+      pactSlots: sc.pactSlots ? { ...sc.pactSlots } : undefined,
+      concentratingOn: base.concentratingOn ? { ...base.concentratingOn } : undefined,
+    };
+  }
+
   return {
     id: base.id,
     name: base.name,
@@ -332,7 +427,7 @@ export function computeEffectiveCharacter(
       acSteps: acResult.steps,
       initiative: Math.floor(initiativeResult.total),
       initiativeSteps: initiativeResult.steps,
-      speed: Math.floor(speedResult.total),
+      speed: effectiveSpeed,
       speedSteps: speedResult.steps,
       passivePerception,
     },
@@ -340,10 +435,11 @@ export function computeEffectiveCharacter(
       used: attunementUsed,
       max: attunementMax,
     },
+    spellcasting: effectiveSpellcasting,
     hp: {
       current: base.hp.current,
       max: hpMax,
-      maxSteps: hpMaxResult.steps,
+      maxSteps: hpMaxSteps,
       temp: base.hp.temp,
     },
     resources,

@@ -145,6 +145,9 @@ export function catalogItemToEquipment(
     weightKg: catalogItem.weightKg,
     costGp: catalogItem.costGp,
     armor: catalogItem.armor ? { ...catalogItem.armor } : undefined,
+    weapon: catalogItem.weapon
+      ? { ...catalogItem.weapon, properties: [...catalogItem.weapon.properties] }
+      : undefined,
     effect: catalogItem.effect
       ? (JSON.parse(JSON.stringify(catalogItem.effect)) as Effect)
       : undefined,

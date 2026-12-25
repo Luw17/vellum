@@ -1,5 +1,6 @@
 import type { CatalogItem } from "../types.js";
 import { DND5E_STANDARD_ARMORS } from "./armors.js";
+import { DND5E_STANDARD_WEAPONS } from "./weapons.js";
 
 const SYSTEM_DATE = "2026-01-01T00:00:00.000Z";
 
@@ -373,6 +374,7 @@ export const DND5E_STANDARD_GEAR: CatalogItem[] = [
 ];
 
 export const DND5E_STANDARD_ITEMS: CatalogItem[] = [
+  ...DND5E_STANDARD_WEAPONS,
   ...DND5E_STANDARD_ARMORS,
   ...DND5E_STANDARD_SHIELDS,
   ...DND5E_STANDARD_ACCESSORIES,
