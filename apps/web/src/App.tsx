@@ -148,7 +148,8 @@ export function App() {
 
   // Regra 80/20 state
   const [advantage, setAdvantage] = useState<AdvantageMode>("normal");
-  const [situationalFormula, setSituationalFormula] = useState("");
+  const [situationalAttack, setSituationalAttack] = useState("");
+  const [situationalDamage, setSituationalDamage] = useState("");
   const [critMultiplier, setCritMultiplier] = useState<1 | 2 | 3>(1);
   const [hiddenRollMode, setHiddenRollMode] = useState(false);
 
@@ -359,7 +360,7 @@ export function App() {
   };
 
   const getSituational = () => ({
-    formula: situationalFormula.trim() || undefined,
+    formula: situationalAttack.trim() || undefined,
     advantage,
   });
 
@@ -1057,9 +1058,7 @@ export function App() {
           title: spell.name,
           subtitle,
           hidden: isGmInSession && hiddenRollMode,
-          situational: situationalFormula.trim()
-            ? { formula: situationalFormula.trim() }
-            : undefined,
+          situational: situationalDamage.trim() ? { formula: situationalDamage.trim() } : undefined,
         });
         return;
       }
@@ -1068,7 +1067,7 @@ export function App() {
         isCritical: isCrit,
         addProficiencyToDamage: spell.addProficiencyToDamage,
         effects: allEffects,
-        situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
+        situational: situationalDamage.trim() ? { formula: situationalDamage.trim() } : undefined,
       });
       pushLocalRoll(spell.name, result, subtitle);
       return;
@@ -1162,7 +1161,7 @@ export function App() {
         hidden: isGmInSession && hiddenRollMode,
         damageTypeOverride: overrides?.damageTypeOverride,
         extraDamageParts: overrides?.extraParts,
-        situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
+        situational: situationalDamage.trim() ? { formula: situationalDamage.trim() } : undefined,
       });
       return;
     }
@@ -1173,7 +1172,7 @@ export function App() {
       criticalDiceMultiplier: isCrit ? mult : undefined,
       damageTypeOverride: overrides?.damageTypeOverride,
       extraParts: overrides?.extraParts,
-      situational: situationalFormula.trim() ? { formula: situationalFormula.trim() } : undefined,
+      situational: situationalDamage.trim() ? { formula: situationalDamage.trim() } : undefined,
     });
     pushLocalRoll(
       action.name,
@@ -1919,13 +1918,16 @@ export function App() {
                 actions={combatActions}
                 equipment={character.equipment}
                 activeEffects={character.activeEffects}
+                allEffects={allEffects}
                 feats={character.feats}
                 damageTypes={activeRuleset.damageTypes}
                 advantage={advantage}
-                situationalFormula={situationalFormula}
+                situationalAttack={situationalAttack}
+                situationalDamage={situationalDamage}
                 critMultiplier={critMultiplier}
                 onChangeAdvantage={setAdvantage}
-                onChangeSituational={setSituationalFormula}
+                onChangeSituationalAttack={setSituationalAttack}
+                onChangeSituationalDamage={setSituationalDamage}
                 onChangeCritMultiplier={setCritMultiplier}
                 onToggleEffect={handleToggleEffect}
                 onToggleFeat={handleToggleFeat}

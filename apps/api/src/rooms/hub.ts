@@ -684,24 +684,44 @@ export class RoomHub {
             context: effective?.variables,
             diceVars: effective?.diceVars,
           });
+          let total = evaluated.total;
+          const dice = [...evaluated.dice];
+          const steps: RollResult["steps"] = [
+            {
+              source: "server",
+              label: evaluated.resolvedExpression,
+              phase: "base",
+              formula: evaluated.expression,
+              value: evaluated.total,
+              applied: true,
+              dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
+            },
+          ];
+          if (msg.situational?.formula?.trim()) {
+            const sitEval = evaluateFormula(msg.situational.formula.trim(), {
+              context: effective?.variables,
+              diceVars: effective?.diceVars,
+            });
+            total += sitEval.total;
+            dice.push(...sitEval.dice);
+            steps.push({
+              source: "situational",
+              label: "Modificador Situacional",
+              phase: "situational",
+              formula: msg.situational.formula.trim(),
+              value: sitEval.total,
+              applied: true,
+              dice: sitEval.dice.length > 0 ? sitEval.dice : undefined,
+            });
+          }
           title = msg.title?.trim() || (hidden ? "Rolagem Oculta" : "Rolagem Livre");
           subtitle = msg.subtitle?.trim() || undefined;
           result = {
-            total: Math.floor(evaluated.total),
+            total: Math.floor(total),
             expression: evaluated.expression,
             tags: ["custom"],
-            dice: evaluated.dice,
-            steps: [
-              {
-                source: "server",
-                label: evaluated.resolvedExpression,
-                phase: "base",
-                formula: evaluated.expression,
-                value: evaluated.total,
-                applied: true,
-                dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
-              },
-            ],
+            dice,
+            steps,
             isCritical: false,
             isFumble: false,
           };

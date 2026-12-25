@@ -9,6 +9,7 @@ import {
   type ResourceResetRule,
   type ResourceState,
   evaluateFormula,
+  runModifierPipeline,
 } from "@vellum/core";
 import { useState } from "react";
 import { formatSigned } from "../types.js";
@@ -25,13 +26,16 @@ interface CombatPanelProps {
   actions: ActionDefinition[];
   equipment?: EquipmentItem[];
   activeEffects?: Effect[];
+  allEffects?: Effect[];
   feats?: CharacterFeat[];
   damageTypes?: string[];
   advantage: AdvantageMode;
-  situationalFormula: string;
+  situationalAttack: string;
+  situationalDamage: string;
   critMultiplier: 1 | 2 | 3;
   onChangeAdvantage: (mode: AdvantageMode) => void;
-  onChangeSituational: (formula: string) => void;
+  onChangeSituationalAttack: (formula: string) => void;
+  onChangeSituationalDamage: (formula: string) => void;
   onChangeCritMultiplier: (mult: 1 | 2 | 3) => void;
   onToggleEffect?: (effectId: string) => void;
   onToggleFeat?: (featId: string) => void;
@@ -82,6 +86,7 @@ export function CombatPanel({
   actions,
   equipment = [],
   activeEffects = [],
+  allEffects = [],
   feats = [],
   damageTypes = [
     "piercing",
@@ -100,10 +105,12 @@ export function CombatPanel({
     "blood",
   ],
   advantage,
-  situationalFormula,
+  situationalAttack,
+  situationalDamage,
   critMultiplier,
   onChangeAdvantage,
-  onChangeSituational,
+  onChangeSituationalAttack,
+  onChangeSituationalDamage,
   onChangeCritMultiplier,
   onToggleEffect,
   onToggleFeat,
@@ -174,16 +181,83 @@ export function CombatPanel({
     }
   }
 
-  const previewAttackBonus = (action: ActionDefinition): string => {
-    if (!action.attackBonusFormula) return "+0";
+  const previewAttackBonus = (action: ActionDefinition): { label: string; hasBonus: boolean } => {
+    if (!action.attackBonusFormula) return { label: "+0", hasBonus: false };
     try {
-      const val = Math.floor(
-        evaluateFormula(action.attackBonusFormula, { context: effective.variables }).total,
+      const tags = Array.from(new Set(["attack", ...action.tags]));
+      const baseVal = Math.floor(
+        evaluateFormula(action.attackBonusFormula, {
+          context: effective.variables,
+          diceVars: effective.diceVars,
+        }).total,
       );
-      return formatSigned(val);
+      const pipe = runModifierPipeline({
+        target: "roll:attack",
+        baseFormula: action.attackBonusFormula,
+        baseLabel: action.name,
+        tags,
+        effects: allEffects,
+        context: effective.variables,
+        diceVars: effective.diceVars,
+      });
+      let total = Math.floor(pipe.total);
+      let extraDiceLabel = "";
+      const sit = situationalAttack.trim();
+      if (sit) {
+        if (/[dD]/.test(sit)) {
+          extraDiceLabel = sit.startsWith("+") || sit.startsWith("-") ? ` ${sit}` : ` +${sit}`;
+        } else {
+          try {
+            total += Math.floor(
+              evaluateFormula(sit, { context: effective.variables, diceVars: effective.diceVars })
+                .total,
+            );
+          } catch {
+            extraDiceLabel = ` ${sit}`;
+          }
+        }
+      }
+      return {
+        label: `${formatSigned(total)}${extraDiceLabel}`,
+        hasBonus: total !== baseVal || Boolean(extraDiceLabel),
+      };
     } catch {
-      return action.attackBonusFormula;
+      return { label: action.attackBonusFormula, hasBonus: false };
     }
+  };
+
+  const previewDamageSummary = (action: ActionDefinition): string => {
+    if (!action.damageFormula) return "";
+    const primaryType = damageTypeOverride || action.damageType || "";
+    const baseStr = `${action.damageFormula}${primaryType ? ` ${primaryType}` : ""}`;
+    const tags = new Set(["damage", primaryType, ...action.tags]);
+    const extras: string[] = [];
+
+    for (const eff of allEffects) {
+      if (!eff.enabled) continue;
+      for (const m of eff.modifiers) {
+        if (m.target !== "roll:damage") continue;
+        if (m.requireTags?.some((t) => !tags.has(t))) continue;
+        if (m.excludeTags?.some((t) => tags.has(t))) continue;
+        const f = m.formula.trim();
+        if (!f) continue;
+        const signed = f.startsWith("-") || f.startsWith("+") ? f : `+ ${f}`;
+        extras.push(`${signed}${m.damageType ? ` ${m.damageType}` : ""}`);
+      }
+    }
+
+    if (extraDmgFormula.trim()) {
+      const f = extraDmgFormula.trim();
+      const signed = f.startsWith("-") || f.startsWith("+") ? f : `+ ${f}`;
+      extras.push(`${signed} ${extraDmgType}`);
+    }
+    if (situationalDamage.trim()) {
+      const f = situationalDamage.trim();
+      const signed = f.startsWith("-") || f.startsWith("+") ? f : `+ ${f}`;
+      extras.push(signed);
+    }
+
+    return extras.length > 0 ? `${baseStr} ${extras.join(" ")}` : baseStr;
   };
 
   return (
@@ -230,24 +304,45 @@ export function CombatPanel({
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                value={situationalFormula}
-                onChange={(e) => onChangeSituational(e.target.value)}
-                placeholder="+2 ou -1d4"
-                aria-label="Modificador situacional"
-                className="w-28 rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
-              />
-              {situationalFormula && (
-                <button
-                  type="button"
-                  onClick={() => onChangeSituational("")}
-                  className="rounded-lg bg-stone-800 px-2 py-1.5 text-xs text-stone-400 hover:text-stone-200"
-                >
-                  ×
-                </button>
-              )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={situationalAttack}
+                  onChange={(e) => onChangeSituationalAttack(e.target.value)}
+                  placeholder="Atq (+2, -1d4)"
+                  aria-label="Modificador situacional de ataque"
+                  className="w-28 rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
+                />
+                {situationalAttack && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeSituationalAttack("")}
+                    className="rounded-lg bg-stone-800 px-1.5 py-1 text-xs text-stone-400 hover:text-stone-200"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={situationalDamage}
+                  onChange={(e) => onChangeSituationalDamage(e.target.value)}
+                  placeholder="Dano (+5, +1d6)"
+                  aria-label="Modificador situacional de dano"
+                  className="w-28 rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-500 focus:border-rose-500/60 focus:outline-none"
+                />
+                {situationalDamage && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeSituationalDamage("")}
+                    className="rounded-lg bg-stone-800 px-1.5 py-1 text-xs text-stone-400 hover:text-stone-200"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -399,6 +494,7 @@ export function CombatPanel({
             grp.items.length === 1 && grp.items[0] ? (
               (() => {
                 const action = grp.items[0].action;
+                const atkPreview = previewAttackBonus(action);
                 return (
                   <div
                     key={action.id}
@@ -411,14 +507,18 @@ export function CombatPanel({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-bold text-stone-100">{action.name}</span>
-                        <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-sm font-bold text-amber-300">
-                          {previewAttackBonus(action)}
+                        <span
+                          className={`rounded-lg px-2 py-0.5 font-mono text-sm font-bold ${
+                            atkPreview.hasBonus
+                              ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                              : "bg-amber-500/15 text-amber-300"
+                          }`}
+                        >
+                          {atkPreview.label}
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
-                        <span>
-                          {action.damageFormula} {damageTypeOverride || action.damageType}
-                        </span>
+                        <span>{previewDamageSummary(action)}</span>
                         {action.criticalThreshold && action.criticalThreshold < 20 && (
                           <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
                             Crit {action.criticalThreshold}–20
@@ -462,51 +562,58 @@ export function CombatPanel({
                   </span>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  {grp.items.map(({ action, variant }) => (
-                    <div key={action.id} className="flex items-stretch gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onRollAttack(action)}
-                        className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/80 px-3 py-2 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-stone-100">{variant}</span>
-                          <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-bold text-amber-300">
-                            {previewAttackBonus(action)}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
-                          <span>
-                            {action.damageFormula} {damageTypeOverride || action.damageType}
-                          </span>
-                          {action.criticalThreshold && action.criticalThreshold < 20 && (
-                            <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
-                              Crit {action.criticalThreshold}–20
-                            </span>
-                          )}
-                        </div>
-                      </button>
-
-                      {action.damageFormula && (
+                  {grp.items.map(({ action, variant }) => {
+                    const atkPreview = previewAttackBonus(action);
+                    return (
+                      <div key={action.id} className="flex items-stretch gap-2">
                         <button
                           type="button"
-                          onClick={() => onRollDamage(action, buildDamageOverrides())}
-                          className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
-                            critDamageMode
-                              ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-                              : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
-                          }`}
+                          onClick={() => onRollAttack(action)}
+                          className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/80 px-3 py-2 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
                         >
-                          <span className="text-[10px] uppercase tracking-wider opacity-80">
-                            {critDamageMode ? "Crit" : "Dano"}
-                          </span>
-                          <span className="mt-0.5 font-mono text-xs">
-                            {action.damageFormula.split(" ")[0]}
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-stone-100">{variant}</span>
+                            <span
+                              className={`rounded-lg px-2 py-0.5 font-mono text-xs font-bold ${
+                                atkPreview.hasBonus
+                                  ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                                  : "bg-amber-500/15 text-amber-300"
+                              }`}
+                            >
+                              {atkPreview.label}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
+                            <span>{previewDamageSummary(action)}</span>
+                            {action.criticalThreshold && action.criticalThreshold < 20 && (
+                              <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
+                                Crit {action.criticalThreshold}–20
+                              </span>
+                            )}
+                          </div>
                         </button>
-                      )}
-                    </div>
-                  ))}
+
+                        {action.damageFormula && (
+                          <button
+                            type="button"
+                            onClick={() => onRollDamage(action, buildDamageOverrides())}
+                            className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
+                              critDamageMode
+                                ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                                : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                            }`}
+                          >
+                            <span className="text-[10px] uppercase tracking-wider opacity-80">
+                              {critDamageMode ? "Crit" : "Dano"}
+                            </span>
+                            <span className="mt-0.5 font-mono text-xs">
+                              {action.damageFormula.split(" ")[0]}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ),
