@@ -68,6 +68,9 @@ import { StatusHeader } from "./components/StatusHeader.js";
 const ArmorCatalogSection = lazy(() =>
   import("./components/ArmorCatalogSection.js").then((m) => ({ default: m.ArmorCatalogSection })),
 );
+const CampaignTablePanel = lazy(() =>
+  import("./components/CampaignTablePanel.js").then((m) => ({ default: m.CampaignTablePanel })),
+);
 const ClassCollectionsPanel = lazy(() =>
   import("./components/ClassCollectionsPanel.js").then((m) => ({
     default: m.ClassCollectionsPanel,
@@ -101,6 +104,7 @@ import {
   SwordIcon,
 } from "./components/VellumIcons.js";
 import { useAuth } from "./hooks/useAuth.js";
+import { type InspectedCharacterPayload, useCampaignHubData } from "./hooks/useCampaignHubData.js";
 import { useCampaigns } from "./hooks/useCampaigns.js";
 import { useClassCatalog } from "./hooks/useClassCatalog.js";
 import { useFeatCatalog } from "./hooks/useFeatCatalog.js";
@@ -142,11 +146,15 @@ export function App() {
   const [classDiceModalOpen, setClassDiceModalOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [feedDrawerOpen, setFeedDrawerOpen] = useState(false);
+  const [inspectedCharacter, setInspectedCharacter] = useState<InspectedCharacterPayload | null>(
+    null,
+  );
 
   // Quick onboarding form when logged in with 0 characters in the active campaign
   const [firstCharName, setFirstCharName] = useState("");
 
   const activeCampaign = campaigns.activeCampaign;
+  const hubData = useCampaignHubData(auth.token, activeCampaign?.id ?? null);
   const myCampaignMember = activeCampaign?.members.find((m) => m.userId === auth.user?.id);
   const campaignRole: "gm" | "player" = myCampaignMember?.role ?? "player";
   const isCampaignGm = campaignRole === "gm";
@@ -163,8 +171,13 @@ export function App() {
     campaignCharacters[0] ??
     null;
 
+  const activeInspected =
+    inspectedCharacter && inspectedCharacter.character.campaignId === activeCampaign?.id
+      ? inspectedCharacter
+      : null;
+  const isReadOnly = Boolean(activeInspected);
   const fallbackDemo = useMemo(() => createDemoCharacter(), []);
-  const character = activeCampaignChar ?? fallbackDemo;
+  const character = activeInspected?.character ?? activeCampaignChar ?? fallbackDemo;
 
   // Regra 80/20 state
   const [advantage, setAdvantage] = useState<AdvantageMode>("normal");
@@ -357,7 +370,7 @@ export function App() {
   const activeBuffCount = character.activeEffects.filter((e) => e.enabled).length;
 
   const updateCharacterAndSync = (updater: (prev: BaseCharacter) => BaseCharacter) => {
-    if (!activeCampaignChar) return;
+    if (isReadOnly || !activeCampaignChar) return;
     const next = updater(activeCampaignChar);
     auth.saveCharacterDebounced(next);
     if (room.isConnected) {
@@ -385,7 +398,7 @@ export function App() {
   });
 
   const handleAdjustHp = (delta: number) => {
-    if (!activeCampaignChar) return;
+    if (isReadOnly || !activeCampaignChar) return;
     let nextTemp = activeCampaignChar.hp.temp;
     let nextCurrent = activeCampaignChar.hp.current;
     if (delta < 0) {
@@ -411,7 +424,7 @@ export function App() {
   };
 
   const handleAdjustTempHp = (value: number) => {
-    if (!activeCampaignChar) return;
+    if (isReadOnly || !activeCampaignChar) return;
     const nextTemp = Math.max(0, value);
     const nextChar = { ...activeCampaignChar, hp: { ...activeCampaignChar.hp, temp: nextTemp } };
     auth.saveCharacterDebounced(nextChar);
@@ -1548,6 +1561,12 @@ export function App() {
       badge: activeBuffCount,
       icon: <D20Icon className="h-4 w-4" />,
     },
+    {
+      id: "table",
+      label: "Mesa",
+      badge: hubData.tableCharacters.length,
+      icon: <ShieldIcon className="h-4 w-4" />,
+    },
     ...(isGmInSession && room.isConnected
       ? [{ id: "gm" as const, label: "Sessão (GM)", icon: <CrownIcon className="h-4 w-4" /> }]
       : []),
@@ -1670,8 +1689,8 @@ export function App() {
         onEndCombat={room.gmEndCombat}
       />
 
-      {/* If user has 0 characters in this campaign AND is not on GM tab */}
-      {!activeCampaignChar && activeTab !== "gm" ? (
+      {/* If user has 0 characters in this campaign AND is not inspecting or on Table/GM tab */}
+      {!activeCampaignChar && !activeInspected && activeTab !== "gm" && activeTab !== "table" ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
           <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-6 shadow-xl">
             <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
@@ -1694,6 +1713,7 @@ export function App() {
                   template: "blank",
                 });
                 if (room.isConnected) room.syncCharacter(created);
+                void hubData.refreshCharacters();
                 setFirstCharName("");
               }}
               className="mt-4 flex flex-col gap-2.5"
@@ -1712,6 +1732,13 @@ export function App() {
               >
                 Criar Ficha na Campanha
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("table")}
+                className="rounded-xl border border-sky-500/40 bg-sky-500/10 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/20"
+              >
+                Abrir Mesa (Fichas & Anotações)
+              </button>
               {isCampaignGm && (
                 <button
                   type="button"
@@ -1726,7 +1753,36 @@ export function App() {
         </main>
       ) : (
         <>
-          {activeCampaignChar && (
+          {activeInspected && (
+            <div className="border-b border-sky-500/40 bg-sky-950/70">
+              <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs sm:px-5">
+                <div className="flex items-center gap-2 text-sky-100">
+                  <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                    👁️ Somente Leitura
+                  </span>
+                  <span>
+                    Visualizando ficha de{" "}
+                    <strong className="text-white">
+                      {activeInspected.owner.displayName} (@{activeInspected.owner.username})
+                    </strong>
+                    {activeInspected.owner.role === "gm" ? " • Mestre" : ""}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectedCharacter(null);
+                    if (!activeCampaignChar) setActiveTab("table");
+                  }}
+                  className="rounded-lg bg-sky-500 px-3 py-1 text-[11px] font-bold text-stone-950 hover:bg-sky-400"
+                >
+                  {activeCampaignChar ? "← Voltar para minha ficha" : "← Voltar para a Mesa"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(activeCampaignChar || activeInspected) && (
             <StatusHeader
               effective={effective}
               avatarUrl={character.avatarUrl}
@@ -2096,6 +2152,54 @@ export function App() {
                     onToggleEffect={handleToggleEffect}
                     onRemoveEffect={handleRemoveEffect}
                     onAddEffect={handleAddEffect}
+                  />
+                )}
+
+                {activeTab === "table" && (
+                  <CampaignTablePanel
+                    campaign={activeCampaign}
+                    currentUserId={auth.user.id}
+                    isGm={isCampaignGm}
+                    classCatalog={effectiveCatalog}
+                    tableCharacters={hubData.tableCharacters}
+                    loadingCharacters={hubData.loadingCharacters}
+                    notes={hubData.notes}
+                    loadingNotes={hubData.loadingNotes}
+                    activeCharacterId={activeCampaignChar?.id ?? null}
+                    inspectedCharacterId={activeInspected?.character.id ?? null}
+                    onRefreshCharacters={hubData.refreshCharacters}
+                    onOpenOwnCharacter={(charId) => {
+                      setInspectedCharacter(null);
+                      auth.selectCharacter(charId);
+                      setActiveTab("sheet");
+                    }}
+                    onInspectCharacter={async (charId) => {
+                      const payload = await hubData.fetchCampaignCharacter(charId);
+                      if (payload.isOwner) {
+                        setInspectedCharacter(null);
+                        auth.selectCharacter(charId);
+                      } else {
+                        setInspectedCharacter(payload);
+                      }
+                      setActiveTab("sheet");
+                    }}
+                    onToggleCharacterVisibility={(charId, nextVisibility) => {
+                      const ownChar = auth.characters.find((c) => c.id === charId);
+                      if (!ownChar) return;
+                      const updated = { ...ownChar, visibility: nextVisibility };
+                      auth.saveCharacterDebounced(updated);
+                      if (room.isConnected && activeCampaignChar?.id === charId) {
+                        room.syncCharacter(updated);
+                      }
+                      setTimeout(() => void hubData.refreshCharacters(), 450);
+                    }}
+                    onTransferCharacter={async (charId, target) => {
+                      await auth.transferCharacter(charId, target);
+                      await hubData.refreshCharacters();
+                    }}
+                    onCreateNote={hubData.createNote}
+                    onUpdateNote={hubData.updateNote}
+                    onDeleteNote={hubData.deleteNote}
                   />
                 )}
 

@@ -748,6 +748,8 @@ export interface CharacterNote {
 export interface BaseCharacter {
   id: string;
   campaignId?: string;
+  /** "private" (default: owner + campaign GMs) or "campaign" (all campaign members can read) */
+  visibility?: "private" | "campaign";
   name: string;
   avatarUrl?: string;
   rulesetId: string;
@@ -972,4 +974,41 @@ export interface CatalogMonster {
   isSystem: boolean;
   createdBy?: string;
   createdAt: string;
+}
+
+export type CampaignNoteCategory = "session" | "lore" | "npc" | "quest" | "rules" | "general";
+export type CampaignNoteVisibility = "private" | "public";
+
+export interface CampaignNote {
+  id: string;
+  campaignId: string;
+  authorUserId: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorRole: "gm" | "player";
+  title: string;
+  category: CampaignNoteCategory;
+  content: string;
+  visibility: CampaignNoteVisibility;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampaignCharacterSummary {
+  id: string;
+  name: string;
+  avatarUrl?: string;
+  level: number;
+  classes: CharacterClassEntry[];
+  hpCurrent: number;
+  hpMax: number;
+  ac: number;
+  ownerUserId: string;
+  ownerUsername: string;
+  ownerDisplayName: string;
+  ownerRole: "gm" | "player";
+  visibility: "private" | "campaign";
+  isOwner: boolean;
+  isReadOnly: boolean;
+  updatedAt: string;
 }

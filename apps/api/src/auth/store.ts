@@ -311,6 +311,66 @@ export class AccountStore {
     return user ? this.toPublicUser(user) : null;
   }
 
+  getUserById(userId: string): PublicUser | null {
+    const user = this.users.get(userId);
+    return user ? this.toPublicUser(user) : null;
+  }
+
+  getUserByUsername(username: string): PublicUser | null {
+    const normalized = username.trim().toLowerCase().replace(/^@/, "");
+    const userId = this.usernameIndex.get(normalized);
+    if (!userId) return null;
+    const user = this.users.get(userId);
+    return user ? this.toPublicUser(user) : null;
+  }
+
+  getStoredCharacter(characterId: string): StoredCharacter | null {
+    return this.characters.get(characterId) ?? null;
+  }
+
+  listStoredCharactersByCampaign(campaignId: string): StoredCharacter[] {
+    return Array.from(this.characters.values())
+      .filter((entry) => entry.character.campaignId === campaignId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  transferCharacter(
+    ownerUserId: string,
+    characterId: string,
+    targetUserId: string,
+    campaignId?: string,
+  ):
+    | { character: BaseCharacter; newOwner: PublicUser }
+    | { error: "not_found" | "forbidden" | "target_not_found" } {
+    const existing = this.characters.get(characterId);
+    if (!existing) {
+      return { error: "not_found" };
+    }
+    if (existing.ownerUserId !== ownerUserId) {
+      return { error: "forbidden" };
+    }
+    const targetUser = this.users.get(targetUserId);
+    if (!targetUser) {
+      return { error: "target_not_found" };
+    }
+
+    const updatedCharacter: BaseCharacter = {
+      ...existing.character,
+      campaignId: existing.character.campaignId ?? campaignId,
+    };
+    this.characters.set(characterId, {
+      id: characterId,
+      ownerUserId: targetUser.id,
+      character: updatedCharacter,
+      updatedAt: new Date().toISOString(),
+    });
+    this.flush();
+    return {
+      character: updatedCharacter,
+      newOwner: this.toPublicUser(targetUser),
+    };
+  }
+
   getCharacter(userId: string, characterId: string): BaseCharacter | null {
     const existing = this.characters.get(characterId);
     if (!existing || existing.ownerUserId !== userId) return null;

@@ -29,6 +29,7 @@ import type { ClassDatabaseStore } from "../classes/store.js";
 import type { FeatDatabaseStore } from "../feats/store.js";
 import type { ItemDatabaseStore } from "../items/store.js";
 import type { MonsterDatabaseStore } from "../monsters/store.js";
+import type { CampaignNoteStore } from "../notes/store.js";
 import type { RaceDatabaseStore } from "../races/store.js";
 import type { SpellDatabaseStore } from "../spells/store.js";
 import {
@@ -46,6 +47,7 @@ export interface McpStores {
   classesDb?: ClassDatabaseStore;
   monstersDb?: MonsterDatabaseStore;
   campaigns?: CampaignStore;
+  campaignNotes?: CampaignNoteStore;
 }
 
 interface JsonRpcRequest {
@@ -651,6 +653,76 @@ const MCP_TOOLS = [
       required: ["monsterId"],
     },
   },
+  {
+    name: "transfer_character",
+    description:
+      "Transfere a propriedade de uma ficha que você possui para outro usuário (somente o dono atual pode transferir; se a ficha pertence a uma campanha, o destinatário precisa ser membro dela).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        characterId: { type: "string" },
+        targetUsername: { type: "string" },
+        targetUserId: { type: "string" },
+        campaignId: { type: "string" },
+      },
+      required: ["characterId"],
+    },
+  },
+  {
+    name: "list_campaign_notes",
+    description:
+      "Lista anotações da campanha visíveis para você (suas notas privadas/públicas + notas públicas de outros membros).",
+    inputSchema: {
+      type: "object",
+      properties: { campaignId: { type: "string" } },
+      required: ["campaignId"],
+    },
+  },
+  {
+    name: "create_campaign_note",
+    description:
+      "Cria uma anotação na campanha (privada por padrão; passe visibility: 'public' para compartilhar com toda a mesa).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "string" },
+        title: { type: "string" },
+        content: { type: "string" },
+        category: {
+          type: "string",
+          enum: ["session", "lore", "npc", "quest", "rules", "general"],
+        },
+        visibility: { type: "string", enum: ["private", "public"] },
+      },
+      required: ["campaignId", "title", "content"],
+    },
+  },
+  {
+    name: "update_campaign_note",
+    description:
+      "Edita título, conteúdo, categoria ou visibilidade ('private' | 'public') de uma anotação sua na campanha.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "string" },
+        noteId: { type: "string" },
+        patch: { type: "object" },
+      },
+      required: ["campaignId", "noteId", "patch"],
+    },
+  },
+  {
+    name: "delete_campaign_note",
+    description: "Remove uma anotação sua na campanha.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "string" },
+        noteId: { type: "string" },
+      },
+      required: ["campaignId", "noteId"],
+    },
+  },
 ];
 
 function toolResult(data: unknown, isError = false) {
@@ -668,7 +740,8 @@ export function handleMcpRequest(
 ): JsonRpcResponse | null {
   const stores: McpStores =
     storesOrItems && "list" in storesOrItems ? { itemsDb: storesOrItems } : (storesOrItems ?? {});
-  const { itemsDb, spellsDb, featsDb, racesDb, classesDb, monstersDb, campaigns } = stores;
+  const { itemsDb, spellsDb, featsDb, racesDb, classesDb, monstersDb, campaigns, campaignNotes } =
+    stores;
   const id = body.id ?? null;
 
   const mergedClassCatalog: Record<string, ClassDefinition> = { ...STARTER_CLASS_CATALOG };
@@ -1900,6 +1973,189 @@ export function handleMcpRequest(
           id,
           result: toolResult({ status }, status !== "deleted"),
         };
+      }
+
+      case "transfer_character": {
+        const charId = String(args.characterId ?? "");
+        const targetUserIdArg =
+          typeof args.targetUserId === "string" ? args.targetUserId.trim() : "";
+        const targetUsernameArg =
+          typeof args.targetUsername === "string" ? args.targetUsername.trim() : "";
+        const campaignIdArg = typeof args.campaignId === "string" ? args.campaignId.trim() : "";
+
+        if (!targetUserIdArg && !targetUsernameArg) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Informe targetUsername ou targetUserId." }, true),
+          };
+        }
+        const stored = accounts.getStoredCharacter(charId);
+        if (!stored) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Ficha não encontrada." }, true),
+          };
+        }
+        if (stored.ownerUserId !== user.id) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Apenas o dono atual da ficha pode transferi-la." }, true),
+          };
+        }
+        const targetUser = targetUserIdArg
+          ? accounts.getUserById(targetUserIdArg)
+          : accounts.getUserByUsername(targetUsernameArg);
+        if (!targetUser) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Usuário destinatário não encontrado." }, true),
+          };
+        }
+        if (targetUser.id === user.id) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Esta ficha já pertence à sua conta." }, true),
+          };
+        }
+        const effectiveCampaignId = stored.character.campaignId ?? (campaignIdArg || undefined);
+        if (
+          effectiveCampaignId &&
+          campaigns &&
+          !campaigns.isMember(effectiveCampaignId, targetUser.id)
+        ) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult(
+              { error: "O destinatário precisa ser membro da mesma campanha." },
+              true,
+            ),
+          };
+        }
+        const result = accounts.transferCharacter(
+          user.id,
+          charId,
+          targetUser.id,
+          campaignIdArg || undefined,
+        );
+        if ("error" in result) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: result.error }, true) };
+        }
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({
+            transferred: true,
+            characterId: result.character.id,
+            characterName: result.character.name,
+            newOwner: result.newOwner,
+          }),
+        };
+      }
+
+      case "list_campaign_notes": {
+        if (!campaignNotes || !campaigns) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Serviço de anotações de campanha indisponível." }, true),
+          };
+        }
+        const campaignId = String(args.campaignId ?? "");
+        if (!campaigns.isMember(campaignId, user.id)) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Campanha não encontrada ou sem acesso." }, true),
+          };
+        }
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({ notes: campaignNotes.listVisible(campaignId, user.id) }),
+        };
+      }
+
+      case "create_campaign_note": {
+        if (!campaignNotes || !campaigns) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Serviço de anotações de campanha indisponível." }, true),
+          };
+        }
+        const campaignId = String(args.campaignId ?? "");
+        const campaign = campaigns.get(campaignId);
+        if (!campaign || !campaigns.isMember(campaignId, user.id)) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Campanha não encontrada ou sem acesso." }, true),
+          };
+        }
+        const member = campaign.members.find((m) => m.userId === user.id);
+        const note = campaignNotes.create({
+          campaignId,
+          authorUserId: user.id,
+          authorUsername: user.username,
+          authorDisplayName: user.displayName,
+          authorRole: member?.role === "gm" ? "gm" : "player",
+          title: String(args.title ?? "Anotação"),
+          category: (typeof args.category === "string" ? args.category : "general") as never,
+          content: String(args.content ?? ""),
+          visibility: args.visibility === "public" ? "public" : "private",
+        });
+        return { jsonrpc: "2.0", id, result: toolResult({ note }) };
+      }
+
+      case "update_campaign_note": {
+        if (!campaignNotes || !campaigns) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Serviço de anotações de campanha indisponível." }, true),
+          };
+        }
+        const campaignId = String(args.campaignId ?? "");
+        const noteId = String(args.noteId ?? "");
+        if (!campaigns.isMember(campaignId, user.id)) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Campanha não encontrada ou sem acesso." }, true),
+          };
+        }
+        const res = campaignNotes.update(campaignId, noteId, user.id, (args.patch as never) ?? {});
+        if ("error" in res) {
+          return { jsonrpc: "2.0", id, result: toolResult({ error: res.error }, true) };
+        }
+        return { jsonrpc: "2.0", id, result: toolResult({ note: res.note }) };
+      }
+
+      case "delete_campaign_note": {
+        if (!campaignNotes || !campaigns) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Serviço de anotações de campanha indisponível." }, true),
+          };
+        }
+        const campaignId = String(args.campaignId ?? "");
+        const noteId = String(args.noteId ?? "");
+        if (!campaigns.isMember(campaignId, user.id)) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolResult({ error: "Campanha não encontrada ou sem acesso." }, true),
+          };
+        }
+        const status = campaignNotes.delete(campaignId, noteId, user.id);
+        return { jsonrpc: "2.0", id, result: toolResult({ status }, status !== "deleted") };
       }
 
       default:

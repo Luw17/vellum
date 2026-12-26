@@ -239,6 +239,35 @@ export function useAuth() {
     [token],
   );
 
+  const transferCharacter = useCallback(
+    async (
+      characterId: string,
+      target: { targetUserId?: string; targetUsername?: string; campaignId?: string },
+    ): Promise<{ character: BaseCharacter; newOwner: AuthUser }> => {
+      if (!token) throw new Error("Faça login para transferir uma ficha.");
+      const res = await fetch(`/api/characters/${encodeURIComponent(characterId)}/transfer`, {
+        method: "POST",
+        headers: authHeaders(token),
+        body: JSON.stringify(target),
+      });
+      const data = (await res.json()) as {
+        character?: BaseCharacter;
+        newOwner?: AuthUser;
+        error?: string;
+      };
+      if (!res.ok || !data.character || !data.newOwner) {
+        throw new Error(data.error ?? "Não foi possível transferir a ficha.");
+      }
+      setCharacters((prev) => {
+        const remaining = prev.filter((c) => c.id !== characterId);
+        setActiveCharacterId((curr) => (curr === characterId ? (remaining[0]?.id ?? null) : curr));
+        return remaining;
+      });
+      return { character: data.character, newOwner: data.newOwner };
+    },
+    [token, authHeaders],
+  );
+
   const createApiKey = useCallback(
     async (label?: string): Promise<{ apiKey: AccountApiKey; key: string }> => {
       if (!token) throw new Error("Faça login para gerar uma chave MCP.");
@@ -287,6 +316,7 @@ export function useAuth() {
     createCharacter,
     saveCharacterDebounced,
     deleteCharacter,
+    transferCharacter,
     createApiKey,
     revokeApiKey,
   };

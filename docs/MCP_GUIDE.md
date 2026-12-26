@@ -2,7 +2,7 @@
 
 > **Nota para manutenção:** A fonte de verdade servida em tempo real pelo servidor MCP está em [`apps/api/src/mcp/guide.ts`](../apps/api/src/mcp/guide.ts) (também exposta via `GET /mcp/guide`, resource `vellum://docs/mcp-guide`, prompt `vellum-onboarding` e tool `get_mcp_guide`). Mantenha ambos sincronizados ao evoluir o MCP.
 
-Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, consultar, editar e remover**, com o catálogo completo das **48 tools**, schemas exatos, fórmulas do motor `@vellum/core`, exemplos de JSON e cuidados para evitar erros.
+Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, consultar, editar e remover**, com o catálogo completo das **53 tools**, schemas exatos, fórmulas do motor `@vellum/core`, exemplos de JSON e cuidados para evitar erros.
 
 ---
 
@@ -21,7 +21,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 
 ---
 
-## 2. Catálogo Completo das 48 Tools
+## 2. Catálogo Completo das 53 Tools
 
 ### A. Documentação, Conta e Rolagem
 | Tool | O que faz | Parâmetros principais |
@@ -36,6 +36,9 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | `list_campaigns` | Lista campanhas da conta | — |
 | `create_campaign` | Cria nova campanha (como Mestre) | `name` (obrig.), `description?` |
 | `patch_campaign` | Altera regras da campanha (limite de sintonização, XP, perícias extras, tipos de dano extras) | `campaignId`, `patch` (obrig.) |
+| `list_campaign_notes` | Lista anotações da campanha visíveis para você (suas notas + notas públicas de outros membros) | `campaignId` (obrig.) |
+| `create_campaign_note` | Cria anotação na campanha (privada por padrão; `visibility: "public"` compartilha com toda a mesa) | `campaignId`, `title`, `content` (obrig.), `category?`, `visibility?` |
+| `update_campaign_note` / `delete_campaign_note` | Edita (`patch`, incluindo `visibility`) ou remove uma anotação sua na campanha | `campaignId`, `noteId` (obrig.), `patch` (no update) |
 
 ### C. Database Geral — Itens, Armaduras e Equipamentos
 | Tool | O que faz | Parâmetros principais |
@@ -83,7 +86,8 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | `list_characters` | Lista fichas da conta (resumo efetivo) | — |
 | `get_character` | Retorna `base` + `effective` (calculado pelo motor) | `characterId` (obrig.) |
 | `create_character` | Cria ficha (suporta multiclasse `classes[]`, atributos, perícias, HP, XP, avatar, campanha, proficiências) | `name` (obrig.) + opcionais |
-| `update_character` | Atualiza qualquer campo da ficha (`spellcasting`, `classCollections`, `classDiceOverrides`, `rollTables`, `hp`, `classes`, `activeEffects`, `actions`, etc.) | `characterId`, `patch` (obrig.) |
+| `update_character` | Atualiza qualquer campo da ficha (`visibility`: `"private"`|`"campaign"`, `spellcasting`, `classCollections`, `classDiceOverrides`, `rollTables`, `hp`, `classes`, `activeEffects`, `actions`, etc.) | `characterId`, `patch` (obrig.) |
+| `transfer_character` | Transfere a propriedade de uma ficha sua para outro usuário (ideal para importar ficha de um amigo e entregar na conta dele) | `characterId` (obrig.), `targetUsername?` ou `targetUserId?`, `campaignId?` |
 | `delete_character` | Remove ficha da conta | `characterId` (obrig.) |
 | `add_effect` | Adiciona buff/debuff/passiva estruturada (com `roll:attack`/`roll:damage` vira checkbox modular na aba Combate) | `characterId`, `effect` (obrig.) |
 | `add_action` | Adiciona ataque ou ação rápida (suporta `damageParts[]`, `damageTypeOptions[]` e `weaponGroup`) | `characterId`, `action` (obrig.) |

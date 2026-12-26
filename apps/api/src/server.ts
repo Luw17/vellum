@@ -2,7 +2,14 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
-import { type BaseCharacter, CORE_VERSION } from "@vellum/core";
+import {
+  type BaseCharacter,
+  CORE_VERSION,
+  type CampaignCharacterSummary,
+  DND5E_BASE_RULESET,
+  STARTER_CLASS_CATALOG,
+  computeEffectiveCharacter,
+} from "@vellum/core";
 import Fastify, { type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AccountStore, type PublicUser } from "./auth/store.js";
@@ -13,6 +20,7 @@ import { ItemDatabaseStore } from "./items/store.js";
 import { MCP_FULL_GUIDE_MD } from "./mcp/guide.js";
 import { handleMcpRequest } from "./mcp/handler.js";
 import { MonsterDatabaseStore } from "./monsters/store.js";
+import { CampaignNoteStore } from "./notes/store.js";
 import { RaceDatabaseStore } from "./races/store.js";
 import { RoomHub } from "./rooms/hub.js";
 import type { ParticipantRole } from "./rooms/protocol.js";
@@ -113,6 +121,26 @@ const patchCampaignSchema = z.object({
 
 const updateCharacterSchema = z.object({
   character: z.record(z.unknown()),
+});
+
+const transferCharacterSchema = z.object({
+  targetUserId: z.string().trim().min(1).optional(),
+  targetUsername: z.string().trim().min(1).optional(),
+  campaignId: z.string().trim().min(1).optional(),
+});
+
+const createCampaignNoteSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  category: z.enum(["session", "lore", "npc", "quest", "rules", "general"]).optional(),
+  content: z.string().max(12000).default(""),
+  visibility: z.enum(["private", "public"]).optional(),
+});
+
+const updateCampaignNoteSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  category: z.enum(["session", "lore", "npc", "quest", "rules", "general"]).optional(),
+  content: z.string().max(12000).optional(),
+  visibility: z.enum(["private", "public"]).optional(),
 });
 
 const armorSpecSchema = z.object({
@@ -387,6 +415,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       : options.classesPersistPath,
   );
   const monstersDb = new MonsterDatabaseStore(defaultPath("monsters.json"));
+  const campaignNotes = new CampaignNoteStore(defaultPath("campaign-notes.json"));
   const campaigns = new CampaignStore(
     store,
     options.campaignsPersistPath === undefined
@@ -574,6 +603,7 @@ export function buildServer(options: BuildServerOptions = {}) {
         classesDb,
         monstersDb,
         campaigns,
+        campaignNotes,
       },
     );
     if (response === null) {
@@ -648,6 +678,180 @@ export function buildServer(options: BuildServerOptions = {}) {
     return { campaign: res.campaign };
   });
 
+  // --- Campaign Shared Characters (GM sees all read-only; players see own + public read-only) ---
+  app.get("/api/campaigns/:id/characters", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const campaign = campaigns.get(id);
+    if (!campaign || !campaigns.isMember(id, user.id)) {
+      return reply.status(404).send({ error: "Campanha não encontrada." });
+    }
+
+    const requesterIsGm = campaigns.isGm(id, user.id);
+    const mergedClassCatalog = {
+      ...STARTER_CLASS_CATALOG,
+      ...Object.fromEntries(classesDb.list().map((c) => [c.id, c])),
+      ...campaign.classCatalog,
+    };
+    const memberById = new Map(campaign.members.map((m) => [m.userId, m]));
+
+    const summaries: CampaignCharacterSummary[] = [];
+    for (const entry of accounts.listStoredCharactersByCampaign(id)) {
+      const visibility = entry.character.visibility === "campaign" ? "campaign" : "private";
+      const isOwner = entry.ownerUserId === user.id;
+      if (!isOwner && !requesterIsGm && visibility !== "campaign") {
+        continue;
+      }
+      const ownerUser = accounts.getUserById(entry.ownerUserId);
+      const ownerMember = memberById.get(entry.ownerUserId);
+      const eff = computeEffectiveCharacter(
+        campaign.ruleset ?? DND5E_BASE_RULESET,
+        entry.character,
+        {
+          classCatalog: mergedClassCatalog,
+        },
+      );
+      summaries.push({
+        id: entry.id,
+        name: entry.character.name,
+        avatarUrl: entry.character.avatarUrl,
+        level: eff.level,
+        classes: entry.character.classes,
+        hpCurrent: eff.hp.current,
+        hpMax: eff.hp.max,
+        ac: eff.combat.ac,
+        ownerUserId: entry.ownerUserId,
+        ownerUsername: ownerUser?.username ?? ownerMember?.username ?? "desconhecido",
+        ownerDisplayName: ownerUser?.displayName ?? ownerMember?.displayName ?? "Desconhecido",
+        ownerRole: ownerMember?.role === "gm" ? "gm" : "player",
+        visibility,
+        isOwner,
+        isReadOnly: !isOwner,
+        updatedAt: entry.updatedAt,
+      });
+    }
+
+    return { characters: summaries, isGm: requesterIsGm };
+  });
+
+  app.get("/api/campaigns/:id/characters/:charId", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id, charId } = request.params as { id: string; charId: string };
+    const campaign = campaigns.get(id);
+    if (!campaign || !campaigns.isMember(id, user.id)) {
+      return reply.status(404).send({ error: "Campanha não encontrada." });
+    }
+
+    const stored = accounts.getStoredCharacter(charId);
+    if (!stored || stored.character.campaignId !== id) {
+      return reply.status(404).send({ error: "Ficha não encontrada nesta campanha." });
+    }
+
+    const isOwner = stored.ownerUserId === user.id;
+    const requesterIsGm = campaigns.isGm(id, user.id);
+    const visibility = stored.character.visibility === "campaign" ? "campaign" : "private";
+    if (!isOwner && !requesterIsGm && visibility !== "campaign") {
+      return reply.status(403).send({ error: "Esta ficha é privada." });
+    }
+
+    const ownerUser = accounts.getUserById(stored.ownerUserId);
+    const ownerMember = campaign.members.find((m) => m.userId === stored.ownerUserId);
+
+    return {
+      character: stored.character,
+      isOwner,
+      isReadOnly: !isOwner,
+      owner: {
+        userId: stored.ownerUserId,
+        username: ownerUser?.username ?? ownerMember?.username ?? "desconhecido",
+        displayName: ownerUser?.displayName ?? ownerMember?.displayName ?? "Desconhecido",
+        role: ownerMember?.role === "gm" ? "gm" : "player",
+      },
+    };
+  });
+
+  // --- Campaign Notes (Private by default per author; public notes visible to all members) ---
+  app.get("/api/campaigns/:id/notes", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    if (!campaigns.isMember(id, user.id)) {
+      return reply.status(404).send({ error: "Campanha não encontrada." });
+    }
+    return { notes: campaignNotes.listVisible(id, user.id) };
+  });
+
+  app.post("/api/campaigns/:id/notes", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id } = request.params as { id: string };
+    const campaign = campaigns.get(id);
+    if (!campaign || !campaigns.isMember(id, user.id)) {
+      return reply.status(404).send({ error: "Campanha não encontrada." });
+    }
+    const parsed = createCampaignNoteSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: parsed.error.issues[0]?.message ?? "Dados da anotação inválidos." });
+    }
+    const member = campaign.members.find((m) => m.userId === user.id);
+    const note = campaignNotes.create({
+      campaignId: id,
+      authorUserId: user.id,
+      authorUsername: user.username,
+      authorDisplayName: user.displayName,
+      authorRole: member?.role === "gm" ? "gm" : "player",
+      title: parsed.data.title,
+      category: parsed.data.category,
+      content: parsed.data.content,
+      visibility: parsed.data.visibility ?? "private",
+    });
+    return reply.status(201).send({ note });
+  });
+
+  app.patch("/api/campaigns/:id/notes/:noteId", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id, noteId } = request.params as { id: string; noteId: string };
+    if (!campaigns.isMember(id, user.id)) {
+      return reply.status(404).send({ error: "Campanha não encontrada." });
+    }
+    const parsed = updateCampaignNoteSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply
+        .status(400)
+        .send({ error: parsed.error.issues[0]?.message ?? "Alterações de anotação inválidas." });
+    }
+    const res = campaignNotes.update(id, noteId, user.id, parsed.data);
+    if ("error" in res) {
+      if (res.error === "not_found") {
+        return reply.status(404).send({ error: "Anotação não encontrada." });
+      }
+      return reply.status(403).send({ error: "Apenas o autor pode editar esta anotação." });
+    }
+    return { note: res.note };
+  });
+
+  app.delete("/api/campaigns/:id/notes/:noteId", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+    const { id, noteId } = request.params as { id: string; noteId: string };
+    if (!campaigns.isMember(id, user.id)) {
+      return reply.status(404).send({ error: "Campanha não encontrada." });
+    }
+    const status = campaignNotes.delete(id, noteId, user.id);
+    if (status === "not_found") {
+      return reply.status(404).send({ error: "Anotação não encontrada." });
+    }
+    if (status === "forbidden") {
+      return reply.status(403).send({ error: "Apenas o autor pode remover esta anotação." });
+    }
+    return reply.status(204).send();
+  });
+
   // --- User Characters CRUD ---
   app.get("/api/characters", async (request, reply) => {
     const user = requireAuth(request);
@@ -694,6 +898,53 @@ export function buildServer(options: BuildServerOptions = {}) {
       return reply.status(404).send({ error: "Personagem não encontrado." });
     }
     return { character: updated };
+  });
+
+  app.post("/api/characters/:id/transfer", async (request, reply) => {
+    const user = requireAuth(request);
+    if (!user) return reply.status(401).send({ error: "Não autenticado." });
+
+    const { id } = request.params as { id: string };
+    const parsed = transferCharacterSchema.safeParse(request.body ?? {});
+    if (!parsed.success || (!parsed.data.targetUserId && !parsed.data.targetUsername)) {
+      return reply
+        .status(400)
+        .send({ error: "Informe o usuário destinatário (targetUserId ou targetUsername)." });
+    }
+
+    const stored = accounts.getStoredCharacter(id);
+    if (!stored) {
+      return reply.status(404).send({ error: "Personagem não encontrado." });
+    }
+    if (stored.ownerUserId !== user.id) {
+      return reply.status(403).send({ error: "Apenas o dono atual da ficha pode transferi-la." });
+    }
+
+    const targetUser = parsed.data.targetUserId
+      ? accounts.getUserById(parsed.data.targetUserId)
+      : accounts.getUserByUsername(parsed.data.targetUsername ?? "");
+    if (!targetUser) {
+      return reply.status(404).send({ error: "Usuário destinatário não encontrado." });
+    }
+    if (targetUser.id === user.id) {
+      return reply.status(400).send({ error: "Esta ficha já pertence à sua conta." });
+    }
+
+    const effectiveCampaignId = stored.character.campaignId ?? parsed.data.campaignId;
+    if (effectiveCampaignId && !campaigns.isMember(effectiveCampaignId, targetUser.id)) {
+      return reply.status(400).send({
+        error: "O usuário destinatário precisa fazer parte da mesma campanha para receber a ficha.",
+      });
+    }
+
+    const result = accounts.transferCharacter(user.id, id, targetUser.id, parsed.data.campaignId);
+    if ("error" in result) {
+      return reply.status(400).send({ error: "Não foi possível transferir a ficha." });
+    }
+    return {
+      character: result.character,
+      newOwner: result.newOwner,
+    };
   });
 
   app.delete("/api/characters/:id", async (request, reply) => {
