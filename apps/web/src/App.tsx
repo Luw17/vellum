@@ -49,29 +49,49 @@ import {
   toggleAttuneItem,
   toggleEquipItem,
 } from "@vellum/core";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { AccountBar } from "./components/AccountBar.js";
-import { ArmorCatalogSection } from "./components/ArmorCatalogSection.js";
 import { BuffsPanel } from "./components/BuffsPanel.js";
 import { CalculatorModal } from "./components/CalculatorModal.js";
 import { CampaignHub } from "./components/CampaignHub.js";
 import { CampaignSettingsPanel } from "./components/CampaignSettingsPanel.js";
-import { ClassCollectionsPanel } from "./components/ClassCollectionsPanel.js";
 import { ClassDiceModal } from "./components/ClassDiceModal.js";
-import { ClassesPanel } from "./components/ClassesPanel.js";
 import { CombatPanel, type DamageRollOverrides } from "./components/CombatPanel.js";
-import { FeatsPanel } from "./components/FeatsPanel.js";
-import { GmPanel } from "./components/GmPanel.js";
+import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { HpManagerModal } from "./components/HpManagerModal.js";
 import { InitiativeBanner } from "./components/InitiativeBanner.js";
-import { InventoryPanel } from "./components/InventoryPanel.js";
 import { LandingHome } from "./components/LandingHome.js";
-import { ProficienciesPanel } from "./components/ProficienciesPanel.js";
-import { RacesPanel } from "./components/RacesPanel.js";
 import { RollFeedPanel } from "./components/RollFeedPanel.js";
 import { SheetPanel } from "./components/SheetPanel.js";
-import { SpellsPanel } from "./components/SpellsPanel.js";
 import { StatusHeader } from "./components/StatusHeader.js";
+
+const ArmorCatalogSection = lazy(() =>
+  import("./components/ArmorCatalogSection.js").then((m) => ({ default: m.ArmorCatalogSection })),
+);
+const ClassCollectionsPanel = lazy(() =>
+  import("./components/ClassCollectionsPanel.js").then((m) => ({
+    default: m.ClassCollectionsPanel,
+  })),
+);
+const ClassesPanel = lazy(() =>
+  import("./components/ClassesPanel.js").then((m) => ({ default: m.ClassesPanel })),
+);
+const FeatsPanel = lazy(() =>
+  import("./components/FeatsPanel.js").then((m) => ({ default: m.FeatsPanel })),
+);
+const GmPanel = lazy(() => import("./components/GmPanel.js").then((m) => ({ default: m.GmPanel })));
+const InventoryPanel = lazy(() =>
+  import("./components/InventoryPanel.js").then((m) => ({ default: m.InventoryPanel })),
+);
+const ProficienciesPanel = lazy(() =>
+  import("./components/ProficienciesPanel.js").then((m) => ({ default: m.ProficienciesPanel })),
+);
+const RacesPanel = lazy(() =>
+  import("./components/RacesPanel.js").then((m) => ({ default: m.RacesPanel })),
+);
+const SpellsPanel = lazy(() =>
+  import("./components/SpellsPanel.js").then((m) => ({ default: m.SpellsPanel })),
+);
 import {
   CrownIcon,
   D20Icon,
@@ -1760,349 +1780,359 @@ export function App() {
 
           {/* Full-width spacious workspace for the active tab */}
           <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-5 lg:pb-10">
-            {activeTab === "sheet" && (
-              <div className="flex flex-col gap-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSheetSubTab("core")}
-                    className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                      sheetSubTab === "core"
-                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
-                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
-                    }`}
-                  >
-                    Atributos & Perícias
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSheetSubTab("classes")}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                      sheetSubTab === "classes"
-                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
-                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
-                    }`}
-                  >
-                    <span>Classes & Subclasses</span>
-                    <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                      Nv {effective.level}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSheetSubTab("race")}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                      sheetSubTab === "race"
-                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
-                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
-                    }`}
-                  >
-                    <span>Raça / Espécie</span>
-                    {character.raceName && (
-                      <span className="rounded bg-stone-950 px-1.5 py-0.5 text-[10px] text-amber-300">
-                        {character.raceName}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSheetSubTab("feats")}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                      sheetSubTab === "feats"
-                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
-                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
-                    }`}
-                  >
-                    <span>Talentos</span>
-                    {(character.feats ?? []).length > 0 && (
-                      <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                        {(character.feats ?? []).length}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSheetSubTab("proficiencies")}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                      sheetSubTab === "proficiencies"
-                        ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
-                        : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
-                    }`}
-                  >
-                    <span>Proficiências & Ferramentas</span>
-                  </button>
-                  {availableCollections.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setClassDiceModalOpen(true)}
-                      className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900/70 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:border-amber-500/40"
-                    >
-                      <span>🎲 Dados de Classe</span>
-                      {(effective.classDice ?? []).length > 0 && (
-                        <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px]">
-                          {(effective.classDice ?? []).length}
+            <ErrorBoundary key={activeTab} sectionLabel={activeTab}>
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl border border-stone-800 bg-stone-900/50 p-8 text-center text-xs text-stone-400">
+                    Carregando módulo...
+                  </div>
+                }
+              >
+                {activeTab === "sheet" && (
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSheetSubTab("core")}
+                        className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                          sheetSubTab === "core"
+                            ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                            : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                        }`}
+                      >
+                        Atributos & Perícias
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSheetSubTab("classes")}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                          sheetSubTab === "classes"
+                            ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                            : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                        }`}
+                      >
+                        <span>Classes & Subclasses</span>
+                        <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                          Nv {effective.level}
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSheetSubTab("race")}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                          sheetSubTab === "race"
+                            ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                            : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                        }`}
+                      >
+                        <span>Raça / Espécie</span>
+                        {character.raceName && (
+                          <span className="rounded bg-stone-950 px-1.5 py-0.5 text-[10px] text-amber-300">
+                            {character.raceName}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSheetSubTab("feats")}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                          sheetSubTab === "feats"
+                            ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                            : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                        }`}
+                      >
+                        <span>Talentos</span>
+                        {(character.feats ?? []).length > 0 && (
+                          <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                            {(character.feats ?? []).length}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSheetSubTab("proficiencies")}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                          sheetSubTab === "proficiencies"
+                            ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                            : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                        }`}
+                      >
+                        <span>Proficiências & Ferramentas</span>
+                      </button>
+                      {availableCollections.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setClassDiceModalOpen(true)}
+                          className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900/70 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:border-amber-500/40"
+                        >
+                          <span>🎲 Dados de Classe</span>
+                          {(effective.classDice ?? []).length > 0 && (
+                            <span className="rounded bg-stone-950 px-1.5 py-0.5 font-mono text-[10px]">
+                              {(effective.classDice ?? []).length}
+                            </span>
+                          )}
+                        </button>
                       )}
-                    </button>
-                  )}
-                </div>
+                    </div>
 
-                {sheetSubTab === "core" ? (
-                  <SheetPanel
-                    ruleset={activeRuleset}
-                    base={character}
+                    {sheetSubTab === "core" ? (
+                      <SheetPanel
+                        ruleset={activeRuleset}
+                        base={character}
+                        effective={effective}
+                        showXp={showXp}
+                        classCatalog={effectiveCatalog}
+                        onRollAttribute={handleRollAttribute}
+                        onRollSave={handleRollSave}
+                        onRollSkill={handleRollSkill}
+                        onUpdateAttributeBase={handleUpdateAttributeBase}
+                        onUpdateXp={handleUpdateXp}
+                        onCycleSkillProficiency={handleCycleSkillProficiency}
+                        onChangeClassLevel={handleChangeClassLevel}
+                        onOpenClassesTab={() => setSheetSubTab("classes")}
+                      />
+                    ) : sheetSubTab === "classes" ? (
+                      <ClassesPanel
+                        ruleset={activeRuleset}
+                        base={character}
+                        catalogClasses={classCatalog.classes}
+                        classMap={effectiveCatalog}
+                        currentUsername={auth.user?.username}
+                        onChangeClassLevel={handleChangeClassLevel}
+                        onAddClass={handleAddClassToCharacter}
+                        onSelectSubclass={handleSelectSubclass}
+                        onCreateCatalogClass={classCatalog.createClass}
+                        onDeleteCatalogClass={classCatalog.deleteClass}
+                      />
+                    ) : sheetSubTab === "race" ? (
+                      <RacesPanel
+                        ruleset={activeRuleset}
+                        base={character}
+                        catalogRaces={raceCatalog.races}
+                        catalogSpells={spellCatalog.spells}
+                        currentUsername={auth.user?.username}
+                        onSelectRace={handleSelectRace}
+                        onToggleRaceTrait={handleToggleRaceTrait}
+                        onCreateCatalogRace={raceCatalog.createRace}
+                        onDeleteCatalogRace={raceCatalog.deleteRace}
+                      />
+                    ) : sheetSubTab === "feats" ? (
+                      <FeatsPanel
+                        feats={character.feats ?? []}
+                        catalogFeats={featCatalog.feats}
+                        catalogSpells={spellCatalog.spells}
+                        currentUsername={auth.user?.username}
+                        onAddFeat={handleAddFeat}
+                        onToggleFeat={handleToggleFeat}
+                        onRemoveFeat={handleRemoveFeat}
+                        onCreateCatalogFeat={featCatalog.createFeat}
+                        onDeleteCatalogFeat={featCatalog.deleteFeat}
+                      />
+                    ) : (
+                      <ProficienciesPanel
+                        ruleset={activeRuleset}
+                        effective={effective}
+                        proficiencies={character.proficiencies}
+                        onUpdateProficiencies={handleUpdateProficiencies}
+                        onRollTool={handleRollTool}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {activeTab === "combat" && (
+                  <CombatPanel
                     effective={effective}
-                    showXp={showXp}
-                    classCatalog={effectiveCatalog}
-                    onRollAttribute={handleRollAttribute}
-                    onRollSave={handleRollSave}
-                    onRollSkill={handleRollSkill}
-                    onUpdateAttributeBase={handleUpdateAttributeBase}
-                    onUpdateXp={handleUpdateXp}
-                    onCycleSkillProficiency={handleCycleSkillProficiency}
-                    onChangeClassLevel={handleChangeClassLevel}
-                    onOpenClassesTab={() => setSheetSubTab("classes")}
-                  />
-                ) : sheetSubTab === "classes" ? (
-                  <ClassesPanel
-                    ruleset={activeRuleset}
-                    base={character}
-                    catalogClasses={classCatalog.classes}
-                    classMap={effectiveCatalog}
-                    currentUsername={auth.user?.username}
-                    onChangeClassLevel={handleChangeClassLevel}
-                    onAddClass={handleAddClassToCharacter}
-                    onSelectSubclass={handleSelectSubclass}
-                    onCreateCatalogClass={classCatalog.createClass}
-                    onDeleteCatalogClass={classCatalog.deleteClass}
-                  />
-                ) : sheetSubTab === "race" ? (
-                  <RacesPanel
-                    ruleset={activeRuleset}
-                    base={character}
-                    catalogRaces={raceCatalog.races}
-                    catalogSpells={spellCatalog.spells}
-                    currentUsername={auth.user?.username}
-                    onSelectRace={handleSelectRace}
-                    onToggleRaceTrait={handleToggleRaceTrait}
-                    onCreateCatalogRace={raceCatalog.createRace}
-                    onDeleteCatalogRace={raceCatalog.deleteRace}
-                  />
-                ) : sheetSubTab === "feats" ? (
-                  <FeatsPanel
-                    feats={character.feats ?? []}
-                    catalogFeats={featCatalog.feats}
-                    catalogSpells={spellCatalog.spells}
-                    currentUsername={auth.user?.username}
-                    onAddFeat={handleAddFeat}
+                    actions={combatActions}
+                    equipment={character.equipment}
+                    activeEffects={character.activeEffects}
+                    allEffects={allEffects}
+                    feats={character.feats}
+                    damageTypes={activeRuleset.damageTypes}
+                    advantage={advantage}
+                    situationalAttack={situationalAttack}
+                    situationalDamage={situationalDamage}
+                    critMultiplier={critMultiplier}
+                    onChangeAdvantage={setAdvantage}
+                    onChangeSituationalAttack={setSituationalAttack}
+                    onChangeSituationalDamage={setSituationalDamage}
+                    onChangeCritMultiplier={setCritMultiplier}
+                    onToggleEffect={handleToggleEffect}
                     onToggleFeat={handleToggleFeat}
-                    onRemoveFeat={handleRemoveFeat}
-                    onCreateCatalogFeat={featCatalog.createFeat}
-                    onDeleteCatalogFeat={featCatalog.deleteFeat}
+                    onRollAttack={handleRollAttack}
+                    onRollDamage={handleRollDamage}
+                    onRollInitiative={handleRollInitiative}
+                    onRollSkill={handleRollSkill}
+                    onToggleResourcePip={handleToggleResourcePip}
+                    onAddResource={handleAddResource}
+                    onRemoveResource={handleRemoveResource}
                   />
-                ) : (
-                  <ProficienciesPanel
+                )}
+
+                {activeTab === "equipment" && (
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: "gear", label: "Equipamentos & Database" },
+                          {
+                            id: "bag",
+                            label: `Mochila & Moedas${(character.inventory ?? []).length ? ` (${(character.inventory ?? []).length})` : ""}`,
+                          },
+                          {
+                            id: "companions",
+                            label: `Companheiros${(character.companions ?? []).length ? ` (${(character.companions ?? []).length})` : ""}`,
+                          },
+                          {
+                            id: "notes",
+                            label: `Caderno & Receitas${(character.notes ?? []).length ? ` (${(character.notes ?? []).length})` : ""}`,
+                          },
+                        ] as const
+                      ).map((sub) => (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => setEquipSubTab(sub.id)}
+                          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                            equipSubTab === sub.id
+                              ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
+                              : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
+                          }`}
+                        >
+                          {sub.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {equipSubTab === "gear" ? (
+                      <ArmorCatalogSection
+                        equipment={character.equipment ?? []}
+                        catalogItems={itemCatalog.items}
+                        catalogSpells={spellCatalog.spells}
+                        strScore={effective.attributes.str?.score ?? 10}
+                        attunement={effective.attunement}
+                        proficiencies={character.proficiencies}
+                        currentUsername={auth.user?.username}
+                        onToggleEquipment={handleToggleEquipment}
+                        onToggleAttunement={handleToggleAttunement}
+                        onUpdateMaxAttunements={handleUpdateMaxAttunements}
+                        onRemoveEquipment={handleRemoveEquipment}
+                        onAddEquipment={handleAddEquipment}
+                        onCreateCatalogItem={itemCatalog.createItem}
+                        onDeleteCatalogItem={itemCatalog.deleteItem}
+                      />
+                    ) : (
+                      <InventoryPanel
+                        mode={equipSubTab}
+                        inventory={character.inventory ?? []}
+                        currency={character.currency}
+                        companions={character.companions ?? []}
+                        notes={character.notes ?? []}
+                        onUpdateCurrency={handleUpdateCurrency}
+                        onAddInventoryItem={handleAddInventoryItem}
+                        onAdjustInventoryQty={handleAdjustInventoryQty}
+                        onRemoveInventoryItem={handleRemoveInventoryItem}
+                        onUseInventoryItemRoll={handleUseInventoryItemRoll}
+                        onAddCompanion={handleAddCompanion}
+                        onUpdateCompanionStatus={handleUpdateCompanionStatus}
+                        onRemoveCompanion={handleRemoveCompanion}
+                        onUpsertNote={handleUpsertNote}
+                        onRemoveNote={handleRemoveNote}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {activeTab === "spells" && (
+                  <SpellsPanel
                     ruleset={activeRuleset}
+                    base={character}
                     effective={effective}
-                    proficiencies={character.proficiencies}
-                    onUpdateProficiencies={handleUpdateProficiencies}
-                    onRollTool={handleRollTool}
-                  />
-                )}
-              </div>
-            )}
-
-            {activeTab === "combat" && (
-              <CombatPanel
-                effective={effective}
-                actions={combatActions}
-                equipment={character.equipment}
-                activeEffects={character.activeEffects}
-                allEffects={allEffects}
-                feats={character.feats}
-                damageTypes={activeRuleset.damageTypes}
-                advantage={advantage}
-                situationalAttack={situationalAttack}
-                situationalDamage={situationalDamage}
-                critMultiplier={critMultiplier}
-                onChangeAdvantage={setAdvantage}
-                onChangeSituationalAttack={setSituationalAttack}
-                onChangeSituationalDamage={setSituationalDamage}
-                onChangeCritMultiplier={setCritMultiplier}
-                onToggleEffect={handleToggleEffect}
-                onToggleFeat={handleToggleFeat}
-                onRollAttack={handleRollAttack}
-                onRollDamage={handleRollDamage}
-                onRollInitiative={handleRollInitiative}
-                onRollSkill={handleRollSkill}
-                onToggleResourcePip={handleToggleResourcePip}
-                onAddResource={handleAddResource}
-                onRemoveResource={handleRemoveResource}
-              />
-            )}
-
-            {activeTab === "equipment" && (
-              <div className="flex flex-col gap-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      { id: "gear", label: "Equipamentos & Database" },
-                      {
-                        id: "bag",
-                        label: `Mochila & Moedas${(character.inventory ?? []).length ? ` (${(character.inventory ?? []).length})` : ""}`,
-                      },
-                      {
-                        id: "companions",
-                        label: `Companheiros${(character.companions ?? []).length ? ` (${(character.companions ?? []).length})` : ""}`,
-                      },
-                      {
-                        id: "notes",
-                        label: `Caderno & Receitas${(character.notes ?? []).length ? ` (${(character.notes ?? []).length})` : ""}`,
-                      },
-                    ] as const
-                  ).map((sub) => (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => setEquipSubTab(sub.id)}
-                      className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                        equipSubTab === sub.id
-                          ? "bg-stone-800 text-amber-300 ring-1 ring-amber-500/30"
-                          : "bg-stone-900/60 text-stone-400 hover:text-stone-200"
-                      }`}
-                    >
-                      {sub.label}
-                    </button>
-                  ))}
-                </div>
-
-                {equipSubTab === "gear" ? (
-                  <ArmorCatalogSection
-                    equipment={character.equipment ?? []}
-                    catalogItems={itemCatalog.items}
                     catalogSpells={spellCatalog.spells}
-                    strScore={effective.attributes.str?.score ?? 10}
-                    attunement={effective.attunement}
-                    proficiencies={character.proficiencies}
+                    classCatalog={effectiveCatalog}
                     currentUsername={auth.user?.username}
-                    onToggleEquipment={handleToggleEquipment}
-                    onToggleAttunement={handleToggleAttunement}
-                    onUpdateMaxAttunements={handleUpdateMaxAttunements}
-                    onRemoveEquipment={handleRemoveEquipment}
-                    onAddEquipment={handleAddEquipment}
-                    onCreateCatalogItem={itemCatalog.createItem}
-                    onDeleteCatalogItem={itemCatalog.deleteItem}
-                  />
-                ) : (
-                  <InventoryPanel
-                    mode={equipSubTab}
-                    inventory={character.inventory ?? []}
-                    currency={character.currency}
-                    companions={character.companions ?? []}
-                    notes={character.notes ?? []}
-                    onUpdateCurrency={handleUpdateCurrency}
-                    onAddInventoryItem={handleAddInventoryItem}
-                    onAdjustInventoryQty={handleAdjustInventoryQty}
-                    onRemoveInventoryItem={handleRemoveInventoryItem}
-                    onUseInventoryItemRoll={handleUseInventoryItemRoll}
-                    onAddCompanion={handleAddCompanion}
-                    onUpdateCompanionStatus={handleUpdateCompanionStatus}
-                    onRemoveCompanion={handleRemoveCompanion}
-                    onUpsertNote={handleUpsertNote}
-                    onRemoveNote={handleRemoveNote}
+                    onUpdateSpellcasting={handleUpdateSpellcasting}
+                    onAddSpell={handleAddSpell}
+                    onRemoveSpell={handleRemoveSpell}
+                    onTogglePrepared={handleToggleSpellPrepared}
+                    onUpdateSpell={handleUpdateSpell}
+                    onClearConcentration={handleClearConcentration}
+                    onCastSpell={handleCastSpell}
+                    onCreateCatalogSpell={spellCatalog.createSpell}
+                    onDeleteCatalogSpell={spellCatalog.deleteSpell}
                   />
                 )}
-              </div>
-            )}
 
-            {activeTab === "spells" && (
-              <SpellsPanel
-                ruleset={activeRuleset}
-                base={character}
-                effective={effective}
-                catalogSpells={spellCatalog.spells}
-                classCatalog={effectiveCatalog}
-                currentUsername={auth.user?.username}
-                onUpdateSpellcasting={handleUpdateSpellcasting}
-                onAddSpell={handleAddSpell}
-                onRemoveSpell={handleRemoveSpell}
-                onTogglePrepared={handleToggleSpellPrepared}
-                onUpdateSpell={handleUpdateSpell}
-                onClearConcentration={handleClearConcentration}
-                onCastSpell={handleCastSpell}
-                onCreateCatalogSpell={spellCatalog.createSpell}
-                onDeleteCatalogSpell={spellCatalog.deleteSpell}
-              />
-            )}
+                {activeTab === "collections" && (
+                  <ClassCollectionsPanel
+                    base={character}
+                    effective={effective}
+                    classCatalog={effectiveCatalog}
+                    catalogSpells={spellCatalog.spells}
+                    onUpdateCollectionState={handleUpdateClassCollection}
+                    onRollEntry={handleRollCollectionEntry}
+                    onSendRollTableResult={(_title, summaryText) => {
+                      if (room.isConnected) {
+                        room.sendChatMessage(summaryText);
+                        return;
+                      }
+                      const entry: RollFeedEntry = {
+                        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                        timestamp: formatNow(),
+                        kind: "system",
+                        senderName: character.name,
+                        message: summaryText,
+                      };
+                      setFeed((prev) => [entry, ...prev.slice(0, 49)]);
+                    }}
+                    onSaveRollTableToInventory={handleAddInventoryItem}
+                    onOpenClassDiceModal={() => setClassDiceModalOpen(true)}
+                  />
+                )}
 
-            {activeTab === "collections" && (
-              <ClassCollectionsPanel
-                base={character}
-                effective={effective}
-                classCatalog={effectiveCatalog}
-                catalogSpells={spellCatalog.spells}
-                onUpdateCollectionState={handleUpdateClassCollection}
-                onRollEntry={handleRollCollectionEntry}
-                onSendRollTableResult={(_title, summaryText) => {
-                  if (room.isConnected) {
-                    room.sendChatMessage(summaryText);
-                    return;
-                  }
-                  const entry: RollFeedEntry = {
-                    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                    timestamp: formatNow(),
-                    kind: "system",
-                    senderName: character.name,
-                    message: summaryText,
-                  };
-                  setFeed((prev) => [entry, ...prev.slice(0, 49)]);
-                }}
-                onSaveRollTableToInventory={handleAddInventoryItem}
-                onOpenClassDiceModal={() => setClassDiceModalOpen(true)}
-              />
-            )}
+                {activeTab === "buffs" && (
+                  <BuffsPanel
+                    effects={character.activeEffects}
+                    onToggleEffect={handleToggleEffect}
+                    onRemoveEffect={handleRemoveEffect}
+                    onAddEffect={handleAddEffect}
+                  />
+                )}
 
-            {activeTab === "buffs" && (
-              <BuffsPanel
-                effects={character.activeEffects}
-                onToggleEffect={handleToggleEffect}
-                onRemoveEffect={handleRemoveEffect}
-                onAddEffect={handleAddEffect}
-              />
-            )}
-
-            {activeTab === "gm" && isGmInSession && room.isConnected && (
-              <GmPanel
-                participants={room.participants}
-                characters={room.roomCharacters}
-                npcIds={room.npcIds}
-                combat={room.combat}
-                classCatalog={effectiveCatalog}
-                catalogMonsters={monsterCatalog.monsters}
-                currentUsername={auth.user?.username}
-                hiddenRollMode={hiddenRollMode}
-                onToggleHiddenRollMode={() => setHiddenRollMode((prev) => !prev)}
-                onToggleEffect={room.gmToggleEffect}
-                onAddEffect={room.gmAddEffect}
-                onRemoveEffect={room.gmRemoveEffect}
-                onStartCombat={room.gmStartCombat}
-                onEndCombat={room.gmEndCombat}
-                onNextTurn={room.gmNextTurn}
-                onSpawnNpc={room.gmSpawnNpc}
-                onCreateCatalogMonster={monsterCatalog.createMonster}
-                onDeleteCatalogMonster={monsterCatalog.deleteMonster}
-                onRollNpcAction={(npcCharId, actionId, kind) => {
-                  room.sendRollRequest({
-                    characterId: npcCharId,
-                    kind: kind === "attack" ? "action_attack" : "action_damage",
-                    targetId: actionId,
-                    hidden: hiddenRollMode,
-                  });
-                }}
-                onRemoveNpc={room.gmRemoveNpc}
-                onApplyDamage={room.gmApplyDamage}
-              />
-            )}
+                {activeTab === "gm" && isGmInSession && room.isConnected && (
+                  <GmPanel
+                    participants={room.participants}
+                    characters={room.roomCharacters}
+                    npcIds={room.npcIds}
+                    combat={room.combat}
+                    classCatalog={effectiveCatalog}
+                    catalogMonsters={monsterCatalog.monsters}
+                    currentUsername={auth.user?.username}
+                    hiddenRollMode={hiddenRollMode}
+                    onToggleHiddenRollMode={() => setHiddenRollMode((prev) => !prev)}
+                    onToggleEffect={room.gmToggleEffect}
+                    onAddEffect={room.gmAddEffect}
+                    onRemoveEffect={room.gmRemoveEffect}
+                    onStartCombat={room.gmStartCombat}
+                    onEndCombat={room.gmEndCombat}
+                    onNextTurn={room.gmNextTurn}
+                    onSpawnNpc={room.gmSpawnNpc}
+                    onCreateCatalogMonster={monsterCatalog.createMonster}
+                    onDeleteCatalogMonster={monsterCatalog.deleteMonster}
+                    onRollNpcAction={(npcCharId, actionId, kind) => {
+                      room.sendRollRequest({
+                        characterId: npcCharId,
+                        kind: kind === "attack" ? "action_attack" : "action_damage",
+                        targetId: actionId,
+                        hidden: hiddenRollMode,
+                      });
+                    }}
+                    onRemoveNpc={room.gmRemoveNpc}
+                    onApplyDamage={room.gmApplyDamage}
+                  />
+                )}
+              </Suspense>
+            </ErrorBoundary>
           </main>
 
           {/* HP Manager Modal */}

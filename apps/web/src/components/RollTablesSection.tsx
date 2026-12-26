@@ -13,17 +13,26 @@ interface RollTablesSectionProps {
   tables: AvailableRollTable[];
   effective: EffectiveCharacter;
   onSendResultToFeed: (title: string, summaryText: string) => void;
+  onRollEffectFormula?: (title: string, formula: string, subtitle: string) => void;
   onSaveToInventory: (item: InventoryItem) => void;
+}
+
+function extractFirstDiceFormula(text?: string): string | null {
+  if (!text) return null;
+  const match = /\b\d+d\d+(?:\s*[+-]\s*(?:\d+d\d+|\d+))?/i.exec(text);
+  return match ? match[0] : null;
 }
 
 export function RollTablesSection({
   tables,
   effective,
   onSendResultToFeed,
+  onRollEffectFormula,
   onSaveToInventory,
 }: RollTablesSectionProps) {
   const [selectedId, setSelectedId] = useState<string>(tables[0]?.table.id ?? "");
   const [bonusBySubtable, setBonusBySubtable] = useState<Record<string, string>>({});
+  const [effectBonusFormula, setEffectBonusFormula] = useState("");
   const [latestResult, setLatestResult] = useState<CompositeTableRollResult | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -160,70 +169,131 @@ export function RollTablesSection({
       </div>
 
       {/* Assembled Effect Result Card */}
-      {latestResult && latestResult.tableId === table.id && (
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/5 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-display text-sm font-bold text-amber-200">
-              ✦ {table.name} — Efeito Montado ({sourceName})
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onSendResultToFeed(table.name, latestResult.summaryText);
-                  flashNotice("Enviado para o Feed / Sala!");
-                }}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
-              >
-                Enviar no Feed
-              </button>
-              <button
-                type="button"
-                onClick={handleSavePotion}
-                className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25"
-              >
-                + Salvar na Mochila
-              </button>
-            </div>
-          </div>
+      {latestResult &&
+        latestResult.tableId === table.id &&
+        (() => {
+          const primaryEffectEntry = latestResult.results.find(
+            (r) => r.entry?.effectFormula,
+          )?.entry;
+          const fallbackFormula =
+            primaryEffectEntry?.effectFormula ??
+            latestResult.results
+              .map((r) => extractFirstDiceFormula(r.entry?.description))
+              .find((f): f is string => Boolean(f)) ??
+            null;
+          const entryMods = latestResult.results
+            .map((r) => r.entry?.effectModifierFormula?.trim())
+            .filter((m): m is string => Boolean(m));
+          const extraMod = effectBonusFormula.trim();
+          const combinedEffectFormula = fallbackFormula
+            ? [
+                fallbackFormula,
+                ...entryMods.map((m) => (m.startsWith("+") || m.startsWith("-") ? m : `+ ${m}`)),
+                ...(extraMod
+                  ? [
+                      extraMod.startsWith("+") || extraMod.startsWith("-")
+                        ? extraMod
+                        : `+ ${extraMod}`,
+                    ]
+                  : []),
+              ].join(" ")
+            : null;
+          const effectType = primaryEffectEntry?.effectDamageType;
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {latestResult.results.map((r) => (
-              <div
-                key={r.subtableId}
-                className="flex flex-col gap-1 rounded-xl border border-stone-800 bg-stone-950/90 p-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                    {r.subtableName}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-xs font-black text-amber-300">
-                      {r.total}
-                    </span>
+          return (
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/5 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-display text-sm font-bold text-amber-200">
+                  ✦ {table.name} — Efeito Montado ({sourceName})
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {combinedEffectFormula && onRollEffectFormula && (
                     <button
                       type="button"
-                      onClick={() => handleRerollOne(r.subtableId)}
-                      title={`Rerolar apenas ${r.subtableName}`}
-                      className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-300 hover:bg-stone-700 hover:text-amber-200"
+                      onClick={() => {
+                        onRollEffectFormula(
+                          `${table.name} — Efeito`,
+                          combinedEffectFormula,
+                          effectType ? `Efeito (${effectType})` : "Efeito da Tabela",
+                        );
+                        flashNotice(`Rolado: ${combinedEffectFormula}`);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1 font-mono text-[11px] font-bold text-rose-200 ring-1 ring-rose-500/40 hover:bg-rose-500/30"
                     >
-                      ↻ Rerolar
+                      <D20Icon className="h-3.5 w-3.5" />
+                      Rolar Efeito ({combinedEffectFormula})
                     </button>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSendResultToFeed(table.name, latestResult.summaryText);
+                      flashNotice("Enviado para o Feed / Sala!");
+                    }}
+                    className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    Enviar no Feed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSavePotion}
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    + Salvar na Mochila
+                  </button>
                 </div>
-                <div className="text-sm font-bold text-stone-100">
-                  {r.entry ? r.entry.title : `Resultado ${r.total}`}
-                </div>
-                {r.entry?.description && (
-                  <p className="whitespace-pre-line text-[11px] leading-relaxed text-stone-300">
-                    {r.entry.description}
-                  </p>
-                )}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+
+              {/* Optional Effect Dice Modifier (e.g. +2d10 Trouble Brewing) */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-400">
+                <span>Mod. nos dados do efeito (ex.: +2d10 Trouble Brewing):</span>
+                <input
+                  type="text"
+                  value={effectBonusFormula}
+                  onChange={(e) => setEffectBonusFormula(e.target.value)}
+                  placeholder="+2d10 ou -1d10"
+                  className="w-32 rounded-lg border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100 placeholder:text-stone-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {latestResult.results.map((r) => (
+                  <div
+                    key={r.subtableId}
+                    className="flex flex-col gap-1 rounded-xl border border-stone-800 bg-stone-950/90 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                        {r.subtableName}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-xs font-black text-amber-300">
+                          {r.total}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRerollOne(r.subtableId)}
+                          title={`Rerolar apenas ${r.subtableName}`}
+                          className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-300 hover:bg-stone-700 hover:text-amber-200"
+                        >
+                          ↻ Rerolar
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-sm font-bold text-stone-100">
+                      {r.entry ? r.entry.title : `Resultado ${r.total}`}
+                    </div>
+                    {r.entry?.description && (
+                      <p className="whitespace-pre-line text-[11px] leading-relaxed text-stone-300">
+                        {r.entry.description}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 }

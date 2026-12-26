@@ -227,9 +227,22 @@ export function CombatPanel({
   };
 
   const previewDamageSummary = (action: ActionDefinition): string => {
-    if (!action.damageFormula) return "";
-    const primaryType = damageTypeOverride || action.damageType || "";
-    const baseStr = `${action.damageFormula}${primaryType ? ` ${primaryType}` : ""}`;
+    const hasStructured = Boolean(action.damageParts && action.damageParts.length > 0);
+    if (!action.damageFormula && !hasStructured) return "";
+
+    const primaryType =
+      damageTypeOverride ||
+      (hasStructured ? action.damageParts?.[0]?.damageType : action.damageType) ||
+      "";
+    const baseStr = hasStructured
+      ? (action.damageParts ?? [])
+          .map((part, idx) => {
+            const dt = idx === 0 && damageTypeOverride ? damageTypeOverride : part.damageType;
+            return `${part.formula}${dt ? ` ${dt}` : ""}`;
+          })
+          .join(" + ")
+      : `${action.damageFormula}${primaryType ? ` ${primaryType}` : ""}`;
+
     const tags = new Set(["damage", primaryType, ...action.tags]);
     const extras: string[] = [];
 
@@ -270,7 +283,7 @@ export function CombatPanel({
             <span className="text-xs font-bold uppercase tracking-wider text-stone-400">
               Ajuste Situacional
             </span>
-            <Tooltip content="Use para exceções rápidas da cena: Vantagem rola 2d20 e pega o maior, Desvantagem pega o menor, e o campo livre soma bônus/penalidades pontuais (ex.: +2 ou -1d4).">
+            <Tooltip content="Aplica-se às rolagens da ficha e combate: Vantagem rola 2d20 e pega o maior, Desvantagem pega o menor, e os campos de Ataque/Dano somam bônus pontuais (ex.: +2 ou -1d4). Rolagens livres (/r) no chat continuam independentes.">
               <span className="cursor-help text-stone-500 hover:text-stone-300">
                 <InfoIcon />
               </span>

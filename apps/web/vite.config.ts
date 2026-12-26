@@ -4,6 +4,16 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ["react", "react-dom"],
+          core: ["@vellum/core"],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

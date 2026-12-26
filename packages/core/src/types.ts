@@ -178,6 +178,12 @@ export interface RollTableEntry {
   max: number;
   title: string;
   description?: string;
+  /** Optional dice formula rolled by this entry (e.g. "4d10", "3d6") */
+  effectFormula?: string;
+  /** Optional damage/heal type for effectFormula (e.g. "acid", "fire", "heal") */
+  effectDamageType?: string;
+  /** Optional modifier applied to another subtable's effectFormula (e.g. "+2d10", "-1d10" in Wild Brew Table 1) */
+  effectModifierFormula?: string;
 }
 
 export interface RollSubTableDefinition {

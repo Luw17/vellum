@@ -19,6 +19,7 @@ import {
   catalogSpellToCharacterSpell,
   computeEffectiveCharacter,
   evaluateFormula,
+  normalizeProficiencies,
   syncItemGrantedSpells,
   toggleEquipItem,
 } from "@vellum/core";
@@ -843,7 +844,7 @@ export function handleMcpRequest(
           avatarUrl: typeof args.avatarUrl === "string" ? args.avatarUrl : created.avatarUrl,
           proficiencies:
             args.proficiencies && typeof args.proficiencies === "object"
-              ? (args.proficiencies as BaseCharacter["proficiencies"])
+              ? normalizeProficiencies(args.proficiencies as never)
               : created.proficiencies,
         };
 
@@ -865,7 +866,11 @@ export function handleMcpRequest(
             result: toolResult({ error: "Ficha não encontrada." }, true),
           };
         }
-        const patch = (args.patch ?? {}) as Partial<BaseCharacter>;
+        const patch = (
+          args.patch && typeof args.patch === "object" && !Array.isArray(args.patch)
+            ? args.patch
+            : {}
+        ) as Partial<BaseCharacter>;
         const merged: BaseCharacter = {
           ...existing,
           ...patch,
@@ -874,6 +879,9 @@ export function handleMcpRequest(
             ? { ...existing.attributes, ...patch.attributes }
             : existing.attributes,
           hp: patch.hp ? { ...existing.hp, ...patch.hp } : existing.hp,
+          proficiencies: patch.proficiencies
+            ? normalizeProficiencies(patch.proficiencies)
+            : existing.proficiencies,
         };
         const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, merged, {
           classCatalog: mergedClassCatalog,

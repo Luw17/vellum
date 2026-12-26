@@ -265,7 +265,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
           "name": "Área / Entrega",
           "formula": "1d12",
           "entries": [
-            { "min": 1, "max": 1, "title": "Alvo Único", "description": "Afeta 1 criatura." }
+            { "min": 1, "max": 1, "title": "Alvo Único", "description": "Afeta 1 criatura.", "effectModifierFormula": "+2d10" }
           ]
         },
         {
@@ -273,7 +273,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
           "name": "Efeito",
           "formula": "1d20",
           "entries": [
-            { "min": 1, "max": 1, "title": "Explosão Ácida", "description": "2d6 ácido." }
+            { "min": 1, "max": 1, "title": "Explosão Ácida", "description": "4d10 ácido.", "effectFormula": "4d10", "effectDamageType": "acid" }
           ]
         }
       ]

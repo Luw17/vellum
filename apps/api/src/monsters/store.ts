@@ -87,8 +87,8 @@ export class MonsterDatabaseStore {
       const tmp = `${this.persistPath}.tmp`;
       writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
       renameSync(tmp, this.persistPath);
-    } catch {
-      // Non-fatal
+    } catch (err) {
+      console.error("[MonsterDatabaseStore] Failed to persist monsters:", err);
     }
   }
 

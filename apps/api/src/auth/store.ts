@@ -166,8 +166,8 @@ export class AccountStore {
       const tmp = `${this.persistPath}.tmp`;
       writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf-8");
       renameSync(tmp, this.persistPath);
-    } catch {
-      // Non-fatal persistence error
+    } catch (err) {
+      console.error("[AccountStore] Failed to persist accounts:", err);
     }
   }
 

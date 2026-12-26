@@ -987,7 +987,7 @@ export function ArmorCatalogSection({
                 </div>
               )}
 
-              <div className="grid max-h-[34rem] grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {filteredCatalog.map((item) => {
                   const existingInSheet = equipment.find((e) => e.catalogItemId === item.id);
                   const isAlreadyEquipped = Boolean(existingInSheet?.equipped);

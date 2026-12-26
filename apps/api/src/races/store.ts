@@ -58,8 +58,8 @@ export class RaceDatabaseStore {
       const tmp = `${this.persistPath}.tmp`;
       writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
       renameSync(tmp, this.persistPath);
-    } catch {
-      // Non-fatal persistence error
+    } catch (err) {
+      console.error("[RaceDatabaseStore] Failed to persist races:", err);
     }
   }
 

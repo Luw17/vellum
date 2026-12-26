@@ -113,6 +113,7 @@ export function ClassCollectionsPanel({
           tables={availableTables}
           effective={effective}
           onSendResultToFeed={onSendRollTableResult}
+          onRollEffectFormula={(title, formula, subtitle) => onRollEntry(title, formula, subtitle)}
           onSaveToInventory={onSaveRollTableToInventory}
         />
       </section>
@@ -296,6 +297,7 @@ export function ClassCollectionsPanel({
           tables={availableTables}
           effective={effective}
           onSendResultToFeed={onSendRollTableResult}
+          onRollEffectFormula={(title, formula, subtitle) => onRollEntry(title, formula, subtitle)}
           onSaveToInventory={onSaveRollTableToInventory}
         />
       )}
