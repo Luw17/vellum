@@ -285,10 +285,10 @@ export function ClassesPanel({
               const def = classMap[entry.classId];
               const subLvl = def?.subclassLevel ?? 3;
               const unlockedSub = entry.level >= subLvl;
-              const activeFeatures = (def?.features ?? []).filter(
-                (f) =>
-                  entry.level >= f.minLevel && (!f.subclassId || f.subclassId === entry.subclassId),
-              );
+              const activeFeatures = (def?.features ?? []).filter((f) => {
+                const reqSub = f.requiredSubclassId ?? f.subclassId;
+                return entry.level >= f.minLevel && (!reqSub || reqSub === entry.subclassId);
+              });
 
               return (
                 <div

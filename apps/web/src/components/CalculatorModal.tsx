@@ -108,6 +108,7 @@ export function CalculatorModal({ open, onClose }: CalculatorModalProps) {
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button")) return;
     const el = e.currentTarget.parentElement;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -164,6 +165,7 @@ export function CalculatorModal({ open, onClose }: CalculatorModalProps) {
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               setExpr("");
               setResult("0");
@@ -174,7 +176,9 @@ export function CalculatorModal({ open, onClose }: CalculatorModalProps) {
           </button>
           <button
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={onClose}
+            aria-label="Fechar calculadora"
             className="rounded px-1.5 py-0.5 text-xs font-bold text-stone-400 hover:bg-stone-800 hover:text-stone-100"
           >
             ×

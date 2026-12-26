@@ -18,6 +18,7 @@ import {
   rollActionAttack,
   rollActionDamage,
   rollD20,
+  rollFormulaExpression,
   rollSavingThrow,
   rollSkillCheck,
   rollSpellAttack,
@@ -680,51 +681,17 @@ export class RoomHub {
             this.send(conn.socket, { type: "error", message: "Fórmula vazia." });
             return;
           }
-          const evaluated = evaluateFormula(expr, {
+          const evaluated = rollFormulaExpression(expr, {
             context: effective?.variables,
             diceVars: effective?.diceVars,
+            situational: msg.situational,
+            maximizeDice: msg.maximizeDice,
           });
-          let total = evaluated.total;
-          const dice = [...evaluated.dice];
-          const steps: RollResult["steps"] = [
-            {
-              source: "server",
-              label: evaluated.resolvedExpression,
-              phase: "base",
-              formula: evaluated.expression,
-              value: evaluated.total,
-              applied: true,
-              dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
-            },
-          ];
-          if (msg.situational?.formula?.trim()) {
-            const sitEval = evaluateFormula(msg.situational.formula.trim(), {
-              context: effective?.variables,
-              diceVars: effective?.diceVars,
-            });
-            total += sitEval.total;
-            dice.push(...sitEval.dice);
-            steps.push({
-              source: "situational",
-              label: "Modificador Situacional",
-              phase: "situational",
-              formula: msg.situational.formula.trim(),
-              value: sitEval.total,
-              applied: true,
-              dice: sitEval.dice.length > 0 ? sitEval.dice : undefined,
-            });
-          }
-          title = msg.title?.trim() || (hidden ? "Rolagem Oculta" : "Rolagem Livre");
-          subtitle = msg.subtitle?.trim() || undefined;
-          result = {
-            total: Math.floor(total),
-            expression: evaluated.expression,
-            tags: ["custom"],
-            dice,
-            steps,
-            isCritical: false,
-            isFumble: false,
-          };
+          title = msg.title?.trim() || (hidden ? "Rolagem Oculta" : evaluated.expression);
+          subtitle =
+            msg.subtitle?.trim() ||
+            (evaluated.batchResults ? `${evaluated.batchResults.length} rolagens` : undefined);
+          result = evaluated;
         } else {
           if (!character || !effective) {
             this.send(conn.socket, {
@@ -762,6 +729,7 @@ export class RoomHub {
               classCatalog: mergedCatalog,
               isCritical: msg.isCritical,
               criticalDiceMultiplier: msg.criticalDiceMultiplier,
+              maximizeDice: msg.maximizeDice,
               damageTypeOverride: msg.damageTypeOverride,
               extraParts: msg.extraDamageParts,
               situational: msg.situational,

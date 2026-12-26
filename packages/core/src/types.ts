@@ -58,6 +58,8 @@ export interface ClassResourceDefinition {
   maxFormula: string;
   resetOn: ResourceResetRule;
   subclassId?: string;
+  /** Alias for subclassId (consistent with collections/rollTables) */
+  requiredSubclassId?: string;
 }
 
 export interface ClassSpellcastingSpec {
@@ -74,6 +76,8 @@ export interface ClassFeatureDefinition {
   description?: string;
   minLevel: number;
   subclassId?: string;
+  /** Alias for subclassId (consistent with collections/rollTables) */
+  requiredSubclassId?: string;
   effect?: Effect;
 }
 
@@ -86,6 +90,9 @@ export interface ClassDieDefinition {
   id: string;
   name: string;
   defaultDie: string;
+  minLevel?: number;
+  subclassId?: string;
+  requiredSubclassId?: string;
   progression?: ClassDieProgressionStep[];
 }
 
@@ -933,6 +940,12 @@ export interface SituationalModifier {
   advantage?: AdvantageMode;
 }
 
+export interface RollBatchEntry {
+  total: number;
+  resolvedExpression: string;
+  dice: DiceGroupResult[];
+}
+
 export interface RollResult {
   total: number;
   expression: string;
@@ -942,8 +955,12 @@ export interface RollResult {
   isCritical: boolean;
   isFumble: boolean;
   advantageUsed?: AdvantageMode;
+  /** Effective d20 critical face threshold used (e.g. 19 for Improved Critical) */
+  criticalThresholdUsed?: number;
   /** Optional subtotal grouped by damage type (e.g. piercing: 14, lightning: 9) */
   damageBreakdown?: DamageBreakdownEntry[];
+  /** Optional repeated roll entries when using N#expr (e.g. 10#8d8+2d10) */
+  batchResults?: RollBatchEntry[];
 }
 
 export interface MonsterAttack {

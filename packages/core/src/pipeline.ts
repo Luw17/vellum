@@ -21,6 +21,7 @@ export interface PipelineInput {
   rng?: Rng;
   criticalDiceMultiplier?: number;
   criticalThreshold?: number;
+  maximizeDice?: boolean;
 }
 
 export interface PipelineOutput {
@@ -64,6 +65,7 @@ export function runModifierPipeline(input: PipelineInput): PipelineOutput {
   const tagSet = new Set(input.tags ?? []);
   const criticalDiceMultiplier = input.criticalDiceMultiplier ?? 1;
   const criticalThreshold = input.criticalThreshold ?? 20;
+  const maximizeDice = input.maximizeDice ?? false;
 
   const steps: PipelineStep[] = [];
   const dice: DiceGroupResult[] = [];
@@ -126,6 +128,7 @@ export function runModifierPipeline(input: PipelineInput): PipelineOutput {
       rng,
       criticalDiceMultiplier: applyCritDice ? criticalDiceMultiplier : 1,
       criticalThreshold,
+      maximizeDice: applyCritDice ? maximizeDice : false,
     });
   };
 
@@ -136,6 +139,7 @@ export function runModifierPipeline(input: PipelineInput): PipelineOutput {
     rng,
     criticalDiceMultiplier,
     criticalThreshold,
+    maximizeDice,
   });
 
   let chosenBase = {

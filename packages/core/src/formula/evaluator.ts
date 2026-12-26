@@ -13,6 +13,8 @@ export interface EvaluateOptions {
   criticalDiceMultiplier?: number;
   /** Critical face threshold on a d20 (defaults to 20). */
   criticalThreshold?: number;
+  /** If true, every die takes its maximum face value (e.g. Gume Afiado / Cálculo Terminal). */
+  maximizeDice?: boolean;
 }
 
 const MAX_EXPLOSIONS = 50;
@@ -25,15 +27,16 @@ function rollDiceGroup(
   rng: Rng,
   criticalDiceMultiplier: number,
   criticalThreshold: number,
+  maximizeDice: boolean,
 ): DiceGroupResult {
   const count = Math.max(1, Math.trunc(baseCount * criticalDiceMultiplier));
   const rolls: DieRoll[] = [];
 
   const rollSingle = (exploded: boolean): DieRoll => {
-    let value = rng.nextInt(1, sides);
+    let value = maximizeDice ? sides : rng.nextInt(1, sides);
     let rerolled = false;
 
-    if (modifiers.rerollThreshold !== undefined) {
+    if (!maximizeDice && modifiers.rerollThreshold !== undefined) {
       const shouldReroll =
         modifiers.rerollComparison === "lte"
           ? value <= modifiers.rerollThreshold
@@ -59,7 +62,7 @@ function rollDiceGroup(
     const die = rollSingle(false);
     rolls.push(die);
 
-    if (modifiers.exploding && sides > 1) {
+    if (!maximizeDice && modifiers.exploding && sides > 1) {
       let current = die;
       while (current.value === sides && explosions < MAX_EXPLOSIONS) {
         explosions += 1;
@@ -132,12 +135,16 @@ interface EvalOutput {
 }
 
 export function evaluateFormula(expression: string, options: EvaluateOptions = {}): FormulaResult {
-  const expanded = expandFormulaDice(expression, options.diceVars);
+  const expanded = expandFormulaDice(expression, options.diceVars).replace(
+    /(?<![0-9a-zA-Z_])d(\d+)/gi,
+    "1d$1",
+  );
   const ast = parseFormula(expanded);
   const context = options.context ?? {};
   const rng = options.rng ?? defaultRng;
   const criticalDiceMultiplier = options.criticalDiceMultiplier ?? 1;
   const criticalThreshold = options.criticalThreshold ?? 20;
+  const maximizeDice = options.maximizeDice ?? false;
   const dice: DiceGroupResult[] = [];
 
   function evalNode(node: AstNode): EvalOutput {
@@ -159,6 +166,7 @@ export function evaluateFormula(expression: string, options: EvaluateOptions = {
           rng,
           criticalDiceMultiplier,
           criticalThreshold,
+          maximizeDice,
         );
         dice.push(group);
         const detail = group.rolls

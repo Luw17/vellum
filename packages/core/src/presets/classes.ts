@@ -804,7 +804,8 @@ export function syncCharacterWithClasses(
 
     for (const res of def.resources ?? []) {
       if (entry.level < res.minLevel) continue;
-      if (res.subclassId && res.subclassId !== entry.subclassId) continue;
+      const reqSub = res.requiredSubclassId ?? res.subclassId;
+      if (reqSub && reqSub !== entry.subclassId) continue;
       if (!nextResources.some((r) => r.id === res.id)) {
         const initCount = Number.parseInt(res.maxFormula, 10) || 1;
         nextResources.push({

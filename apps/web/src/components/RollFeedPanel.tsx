@@ -100,7 +100,9 @@ export function RollFeedPanel({
             type="text"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder={isRoomConnected ? "Mensagem ou /r 2d6 + @str.mod" : "/r 2d6 + @str.mod"}
+            placeholder={
+              isRoomConnected ? "Mensagem ou /r 2#d20+2, 10#8d8+2d10" : "/r 2#d20+2 ou 10#8d8+2d10"
+            }
             className="flex-1 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
           />
           <button
@@ -213,56 +215,130 @@ export function RollFeedPanel({
                     </p>
                   </div>
 
-                  <div className="shrink-0 font-mono text-2xl font-black text-stone-50">
-                    {result.total}
+                  <div className="shrink-0 text-right font-mono">
+                    {result.batchResults && result.batchResults.length > 1 ? (
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase text-stone-500">
+                          Soma
+                        </div>
+                        <div className="text-lg font-black text-amber-300">{result.total}</div>
+                      </div>
+                    ) : (
+                      <div className="text-2xl font-black text-stone-50">{result.total}</div>
+                    )}
                   </div>
                 </div>
 
-                {/* Per-damage-type breakdown pills (for resistances/vulnerabilities) */}
-                {result.damageBreakdown && result.damageBreakdown.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {result.damageBreakdown.map((part) => (
-                      <span
-                        key={`${entry.id}-dmg-${part.damageType}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-200"
+                {/* Rollem-style multi-line batch output (e.g. 10#8d8+2d10, 2#d20+2) */}
+                {result.batchResults && result.batchResults.length > 1 ? (
+                  <div className="mt-2 flex flex-col gap-1 font-mono text-[11px]">
+                    {result.batchResults.map((row, rIdx) => (
+                      <div
+                        key={`${entry.id}-batch-${rIdx}`}
+                        className="flex flex-wrap items-center gap-1.5 text-stone-300"
                       >
-                        <span>{part.total}</span>
-                        <span className="text-[10px] font-semibold uppercase text-rose-300/80">
-                          {part.damageType}
+                        <span className="inline-block min-w-[2.4rem] rounded border border-stone-700 bg-stone-950 px-1.5 py-0.5 text-center font-black text-stone-100">
+                          {row.total}
                         </span>
-                      </span>
+                        <span className="text-stone-500">←</span>
+                        <span className="flex flex-wrap items-center gap-1">
+                          {row.dice.length > 0 ? (
+                            row.dice.map((group, gIdx) => (
+                              <span
+                                key={`${entry.id}-b-${rIdx}-g-${gIdx}`}
+                                className="inline-flex items-center gap-0.5"
+                              >
+                                {gIdx > 0 && <span className="mx-0.5 text-stone-500">+</span>}
+                                <span className="text-stone-500">[</span>
+                                {group.rolls.map((die, dIdx) => (
+                                  <span key={`${entry.id}-b-${rIdx}-g-${gIdx}-d-${dIdx}`}>
+                                    {dIdx > 0 && <span className="text-stone-600">, </span>}
+                                    <span
+                                      className={
+                                        !die.kept
+                                          ? "text-stone-600 line-through"
+                                          : die.isCritical
+                                            ? "font-bold text-amber-300"
+                                            : die.isFumble
+                                              ? "font-bold text-rose-400"
+                                              : "text-stone-100"
+                                      }
+                                    >
+                                      {die.value}
+                                    </span>
+                                  </span>
+                                ))}
+                                <span className="text-stone-500">]</span>
+                                <span className="ml-0.5 text-stone-400">{group.notation}</span>
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-stone-300">{row.resolvedExpression}</span>
+                          )}
+                          {row.dice.length > 0 &&
+                            (() => {
+                              const diceSum = row.dice.reduce((acc, g) => acc + g.subtotal, 0);
+                              const flatMod = row.total - diceSum;
+                              if (flatMod === 0) return null;
+                              return (
+                                <span className="text-stone-400">
+                                  {flatMod > 0 ? `+ ${flatMod}` : `- ${Math.abs(flatMod)}`}
+                                </span>
+                              );
+                            })()}
+                        </span>
+                      </div>
                     ))}
                   </div>
-                )}
-
-                {/* Dice summary */}
-                {result.dice.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {result.dice.map((group, gIdx) => (
-                      <span
-                        key={`${entry.id}-g-${gIdx}`}
-                        className="inline-flex items-center gap-1 rounded-lg bg-stone-950 px-2 py-0.5 font-mono text-[11px] text-stone-300"
-                      >
-                        <span className="text-stone-500">{group.notation}:</span>
-                        {group.rolls.map((die, dIdx) => (
+                ) : (
+                  <>
+                    {/* Per-damage-type breakdown pills (for resistances/vulnerabilities) */}
+                    {result.damageBreakdown && result.damageBreakdown.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {result.damageBreakdown.map((part) => (
                           <span
-                            key={`${entry.id}-g-${gIdx}-d-${dIdx}`}
-                            className={
-                              !die.kept
-                                ? "text-stone-600 line-through"
-                                : die.isCritical
-                                  ? "font-bold text-amber-300"
-                                  : die.isFumble
-                                    ? "font-bold text-rose-400"
-                                    : "text-stone-100"
-                            }
+                            key={`${entry.id}-dmg-${part.damageType}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-200"
                           >
-                            {die.value}
+                            <span>{part.total}</span>
+                            <span className="text-[10px] font-semibold uppercase text-rose-300/80">
+                              {part.damageType}
+                            </span>
                           </span>
                         ))}
-                      </span>
-                    ))}
-                  </div>
+                      </div>
+                    )}
+
+                    {/* Dice summary */}
+                    {result.dice.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {result.dice.map((group, gIdx) => (
+                          <span
+                            key={`${entry.id}-g-${gIdx}`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-stone-950 px-2 py-0.5 font-mono text-[11px] text-stone-300"
+                          >
+                            <span className="text-stone-500">{group.notation}:</span>
+                            {group.rolls.map((die, dIdx) => (
+                              <span
+                                key={`${entry.id}-g-${gIdx}-d-${dIdx}`}
+                                className={
+                                  !die.kept
+                                    ? "text-stone-600 line-through"
+                                    : die.isCritical
+                                      ? "font-bold text-amber-300"
+                                      : die.isFumble
+                                        ? "font-bold text-rose-400"
+                                        : "text-stone-100"
+                                }
+                              >
+                                {die.value}
+                              </span>
+                            ))}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
 
                 <button

@@ -37,6 +37,7 @@ import {
   rollActionAttack,
   rollActionDamage,
   rollD20,
+  rollFormulaExpression,
   rollHitDieValue,
   rollSavingThrow,
   rollSkillCheck,
@@ -184,6 +185,7 @@ export function App() {
   const [situationalAttack, setSituationalAttack] = useState("");
   const [situationalDamage, setSituationalDamage] = useState("");
   const [critMultiplier, setCritMultiplier] = useState<1 | 2 | 3>(1);
+  const [maximizeDice, setMaximizeDice] = useState(false);
   const [hiddenRollMode, setHiddenRollMode] = useState(false);
 
   // Isolated feed state + toast for last roll when drawer is closed
@@ -1183,7 +1185,9 @@ export function App() {
     hapticTap();
     const mult = critMultiplier;
     const isCrit = mult > 1;
+    const maxDice = maximizeDice;
     setCritMultiplier(1);
+    setMaximizeDice(false);
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -1191,6 +1195,7 @@ export function App() {
         targetId: action.id,
         isCritical: isCrit,
         criticalDiceMultiplier: isCrit ? mult : undefined,
+        maximizeDice: maxDice || undefined,
         hidden: isGmInSession && hiddenRollMode,
         damageTypeOverride: overrides?.damageTypeOverride,
         extraDamageParts: overrides?.extraParts,
@@ -1203,6 +1208,7 @@ export function App() {
       classCatalog: effectiveCatalog,
       isCritical: isCrit,
       criticalDiceMultiplier: isCrit ? mult : undefined,
+      maximizeDice: maxDice || undefined,
       damageTypeOverride: overrides?.damageTypeOverride,
       extraParts: overrides?.extraParts,
       situational: situationalDamage.trim() ? { formula: situationalDamage.trim() } : undefined,
@@ -1210,7 +1216,7 @@ export function App() {
     pushLocalRoll(
       action.name,
       result,
-      `Dano (${overrides?.damageTypeOverride || action.damageType || "físico"})`,
+      `Dano (${overrides?.damageTypeOverride || action.damageType || "físico"})${maxDice ? " • Máx" : ""}`,
     );
   };
 
@@ -1317,29 +1323,15 @@ export function App() {
       return;
     }
 
-    const evaluated = evaluateFormula(expression, {
+    const evaluated = rollFormulaExpression(expression, {
       context: effective.variables,
       diceVars: effective.diceVars,
     });
-    pushLocalRoll("Rolagem Livre", {
-      total: Math.floor(evaluated.total),
-      expression: evaluated.expression,
-      tags: ["custom"],
-      dice: evaluated.dice,
-      steps: [
-        {
-          source: "custom",
-          label: evaluated.resolvedExpression,
-          phase: "base",
-          formula: evaluated.expression,
-          value: evaluated.total,
-          applied: true,
-          dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
-        },
-      ],
-      isCritical: false,
-      isFumble: false,
-    });
+    pushLocalRoll(
+      evaluated.expression,
+      evaluated,
+      evaluated.batchResults ? `${evaluated.batchResults.length} rolagens` : undefined,
+    );
   };
 
   const handleUpdateClassCollection = (
@@ -2009,10 +2001,12 @@ export function App() {
                     situationalAttack={situationalAttack}
                     situationalDamage={situationalDamage}
                     critMultiplier={critMultiplier}
+                    maximizeDice={maximizeDice}
                     onChangeAdvantage={setAdvantage}
                     onChangeSituationalAttack={setSituationalAttack}
                     onChangeSituationalDamage={setSituationalDamage}
                     onChangeCritMultiplier={setCritMultiplier}
+                    onToggleMaximizeDice={() => setMaximizeDice((prev) => !prev)}
                     onToggleEffect={handleToggleEffect}
                     onToggleFeat={handleToggleFeat}
                     onRollAttack={handleRollAttack}

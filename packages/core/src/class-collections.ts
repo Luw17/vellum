@@ -48,6 +48,9 @@ export function resolveClassDice(
       if (!cls?.classDice) continue;
 
       for (const dieDef of cls.classDice) {
+        if (dieDef.minLevel !== undefined && entry.level < dieDef.minLevel) continue;
+        const reqSub = dieDef.requiredSubclassId ?? dieDef.subclassId;
+        if (reqSub && reqSub !== entry.subclassId) continue;
         if (seen.has(dieDef.id)) continue;
         seen.add(dieDef.id);
 

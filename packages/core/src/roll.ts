@@ -14,9 +14,136 @@ import type {
   EffectiveDamageDefense,
   FormulaContext,
   PipelineStep,
+  RollBatchEntry,
   RollResult,
   SituationalModifier,
 } from "./types.js";
+
+/**
+ * Resolves the effective d20 critical threshold for an attack roll using any enabled
+ * `roll:critThreshold` modifiers (e.g. Improved Critical / Preceito Crítico Aprimorado -> 19).
+ */
+export function resolveCriticalThreshold(
+  baseThreshold: number,
+  effects: Effect[] | undefined,
+  tags: string[],
+  context?: FormulaContext,
+): number {
+  const base = Math.max(2, Math.min(20, Math.floor(baseThreshold || 20)));
+  if (!effects || effects.length === 0) return base;
+  const hasCritMod = effects.some(
+    (e) => e.enabled && e.modifiers.some((m) => m.target === "roll:critThreshold"),
+  );
+  if (!hasCritMod) return base;
+
+  const res = runModifierPipeline({
+    target: "roll:critThreshold",
+    baseFormula: String(base),
+    baseLabel: "Margem de Crítico Base",
+    tags,
+    effects,
+    context,
+  });
+  return Math.max(2, Math.min(20, Math.floor(res.total)));
+}
+
+const MAX_REPEAT_ROLLS = 50;
+
+/**
+ * Evaluates a free-form dice formula with optional Rollem-style repeat syntax `N#expr`
+ * (e.g. `10#8d8+2d10`, `2#d20+2`) and optional situational bonus.
+ */
+export function rollFormulaExpression(
+  rawExpression: string,
+  options: {
+    context?: FormulaContext;
+    diceVars?: Record<string, string>;
+    situational?: SituationalModifier;
+    maximizeDice?: boolean;
+    rng?: Rng;
+  } = {},
+): RollResult {
+  const trimmed = rawExpression.trim();
+  const repeatMatch = /^(\d+)\s*#\s*(.+)$/.exec(trimmed);
+  const repeatCount = repeatMatch
+    ? Math.max(1, Math.min(MAX_REPEAT_ROLLS, Number.parseInt(repeatMatch[1] ?? "1", 10)))
+    : 1;
+  const baseExpr = repeatMatch ? (repeatMatch[2] ?? "").trim() : trimmed;
+  const sitFormula = options.situational?.formula?.trim();
+  const exprToEval = sitFormula ? `(${baseExpr}) + (${sitFormula})` : baseExpr;
+
+  if (repeatCount === 1) {
+    const evaluated = evaluateFormula(exprToEval, {
+      context: options.context,
+      diceVars: options.diceVars,
+      maximizeDice: options.maximizeDice,
+      rng: options.rng,
+    });
+    const firstD20 = evaluated.dice.find((g) => g.sides === 20);
+    const keptD20 = firstD20?.rolls.find((r) => r.kept);
+    return {
+      total: Math.floor(evaluated.total),
+      expression: trimmed,
+      tags: ["formula"],
+      dice: evaluated.dice,
+      steps: [
+        {
+          source: "formula",
+          label: evaluated.resolvedExpression,
+          phase: "base",
+          formula: baseExpr,
+          value: evaluated.total,
+          applied: true,
+          dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
+        },
+      ],
+      isCritical: keptD20 ? keptD20.value === 20 : false,
+      isFumble: keptD20 ? keptD20.value === 1 : false,
+    };
+  }
+
+  const batchResults: RollBatchEntry[] = [];
+  const allDice: RollResult["dice"] = [];
+  const steps: PipelineStep[] = [];
+  let grandTotal = 0;
+
+  for (let i = 0; i < repeatCount; i += 1) {
+    const evaluated = evaluateFormula(exprToEval, {
+      context: options.context,
+      diceVars: options.diceVars,
+      maximizeDice: options.maximizeDice,
+      rng: options.rng,
+    });
+    const rowTotal = Math.floor(evaluated.total);
+    grandTotal += rowTotal;
+    batchResults.push({
+      total: rowTotal,
+      resolvedExpression: evaluated.resolvedExpression,
+      dice: evaluated.dice,
+    });
+    allDice.push(...evaluated.dice);
+    steps.push({
+      source: `formula:batch:${i + 1}`,
+      label: `#${i + 1}: ${evaluated.resolvedExpression}`,
+      phase: "base",
+      formula: baseExpr,
+      value: rowTotal,
+      applied: true,
+      dice: evaluated.dice.length > 0 ? evaluated.dice : undefined,
+    });
+  }
+
+  return {
+    total: grandTotal,
+    expression: `${repeatCount}#${baseExpr}`,
+    tags: ["formula", "batch"],
+    dice: allDice,
+    steps,
+    isCritical: false,
+    isFumble: false,
+    batchResults,
+  };
+}
 
 export function resolveAdvantage(modes: Array<AdvantageMode | undefined>): AdvantageMode {
   let hasAdv = false;
@@ -115,6 +242,7 @@ export function rollD20(input: D20RollInput): RollResult {
     isCritical,
     isFumble,
     advantageUsed,
+    criticalThresholdUsed: criticalThreshold,
   };
 }
 
@@ -132,6 +260,8 @@ export interface DamageRollInput {
   diceVars?: Record<string, string>;
   isCritical?: boolean;
   criticalDiceMultiplier?: number;
+  /** If true, every damage die takes its maximum face value */
+  maximizeDice?: boolean;
   targetDefense?: EffectiveDamageDefense;
   situational?: SituationalModifier;
   rng?: Rng;
@@ -141,19 +271,21 @@ export function rollDamage(input: DamageRollInput): RollResult {
   const rng = input.rng ?? defaultRng;
   const isCritical = input.isCritical ?? false;
   const critMult = isCritical ? (input.criticalDiceMultiplier ?? 2) : 1;
+  const maximizeDice = input.maximizeDice ?? false;
   const primaryType = input.damageTypeOverride?.trim() || input.damageType;
   const tags = Array.from(new Set(["damage", primaryType, ...(input.tags ?? [])]));
 
   const pipeline = runModifierPipeline({
     target: "roll:damage",
     baseFormula: input.baseFormula,
-    baseLabel: input.label,
+    baseLabel: maximizeDice ? `${input.label} (Máx)` : input.label,
     tags,
     effects: input.effects,
     context: input.context,
     diceVars: input.diceVars,
     rng,
     criticalDiceMultiplier: critMult,
+    maximizeDice,
   });
 
   let total = pipeline.total;
@@ -181,6 +313,7 @@ export function rollDamage(input: DamageRollInput): RollResult {
       diceVars: input.diceVars,
       rng,
       criticalDiceMultiplier: critMult,
+      maximizeDice,
     });
     const partVal = Math.max(0, Math.floor(partEval.total));
     total += partVal;
@@ -203,6 +336,7 @@ export function rollDamage(input: DamageRollInput): RollResult {
       diceVars: input.diceVars,
       rng,
       criticalDiceMultiplier: 1,
+      maximizeDice,
     });
     total += sitEval.total;
     dice.push(...sitEval.dice);
@@ -376,6 +510,12 @@ export function rollActionAttack(
 ): RollResult {
   const effects = collectCharacterEffects(base, options.classCatalog);
   const tags = Array.from(new Set(["attack", ...action.tags]));
+  const criticalThreshold = resolveCriticalThreshold(
+    action.criticalThreshold ?? 20,
+    effects,
+    tags,
+    effective.variables,
+  );
   return rollD20({
     label: `${action.name} (Ataque)`,
     target: "roll:attack",
@@ -384,7 +524,7 @@ export function rollActionAttack(
     effects,
     context: effective.variables,
     advantage: options.advantage,
-    criticalThreshold: action.criticalThreshold ?? 20,
+    criticalThreshold,
     situational: options.situational,
     rng: options.rng,
   });
@@ -398,6 +538,7 @@ export function rollActionDamage(
     classCatalog?: Record<string, ClassDefinition>;
     isCritical?: boolean;
     criticalDiceMultiplier?: number;
+    maximizeDice?: boolean;
     targetDefense?: EffectiveDamageDefense;
     situational?: SituationalModifier;
     damageTypeOverride?: string;
@@ -433,6 +574,7 @@ export function rollActionDamage(
     diceVars: effective.diceVars,
     isCritical: options.isCritical,
     criticalDiceMultiplier: options.criticalDiceMultiplier,
+    maximizeDice: options.maximizeDice,
     targetDefense: options.targetDefense,
     situational: options.situational,
     rng: options.rng,

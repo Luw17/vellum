@@ -9,6 +9,7 @@ import {
   type ResourceResetRule,
   type ResourceState,
   evaluateFormula,
+  resolveCriticalThreshold,
   runModifierPipeline,
 } from "@vellum/core";
 import { useState } from "react";
@@ -33,10 +34,12 @@ interface CombatPanelProps {
   situationalAttack: string;
   situationalDamage: string;
   critMultiplier: 1 | 2 | 3;
+  maximizeDice: boolean;
   onChangeAdvantage: (mode: AdvantageMode) => void;
   onChangeSituationalAttack: (formula: string) => void;
   onChangeSituationalDamage: (formula: string) => void;
   onChangeCritMultiplier: (mult: 1 | 2 | 3) => void;
+  onToggleMaximizeDice: () => void;
   onToggleEffect?: (effectId: string) => void;
   onToggleFeat?: (featId: string) => void;
   onRollAttack: (action: ActionDefinition) => void;
@@ -108,10 +111,12 @@ export function CombatPanel({
   situationalAttack,
   situationalDamage,
   critMultiplier,
+  maximizeDice,
   onChangeAdvantage,
   onChangeSituationalAttack,
   onChangeSituationalDamage,
   onChangeCritMultiplier,
+  onToggleMaximizeDice,
   onToggleEffect,
   onToggleFeat,
   onRollAttack,
@@ -477,29 +482,43 @@ export function CombatPanel({
             <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
               Ações Rápidas (1 toque)
             </h2>
-            <div className="flex items-center gap-1 rounded-full border border-stone-800 bg-stone-950 p-0.5 text-[11px] font-semibold">
-              {(
-                [
-                  { mult: 1 as const, label: "Normal" },
-                  { mult: 2 as const, label: "Crit 2×" },
-                  { mult: 3 as const, label: "Crit 3×" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.mult}
-                  type="button"
-                  onClick={() => onChangeCritMultiplier(opt.mult)}
-                  className={`rounded-full px-2.5 py-0.5 transition ${
-                    critMultiplier === opt.mult
-                      ? opt.mult > 1
-                        ? "bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50"
-                        : "bg-stone-800 text-stone-100"
-                      : "text-stone-400 hover:text-stone-200"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1 rounded-full border border-stone-800 bg-stone-950 p-0.5 text-[11px] font-semibold">
+                {(
+                  [
+                    { mult: 1 as const, label: "Normal" },
+                    { mult: 2 as const, label: "Crit 2×" },
+                    { mult: 3 as const, label: "Crit 3×" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.mult}
+                    type="button"
+                    onClick={() => onChangeCritMultiplier(opt.mult)}
+                    className={`rounded-full px-2.5 py-0.5 transition ${
+                      critMultiplier === opt.mult
+                        ? opt.mult > 1
+                          ? "bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50"
+                          : "bg-stone-800 text-stone-100"
+                        : "text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={onToggleMaximizeDice}
+                title="Maximizar todos os dados da próxima rolagem de dano (ex.: Gume Afiado, Cálculo Terminal)"
+                className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                  maximizeDice
+                    ? "bg-purple-500/25 text-purple-200 ring-1 ring-purple-400/60"
+                    : "border border-stone-800 bg-stone-950 text-stone-400 hover:text-stone-200"
+                }`}
+              >
+                {maximizeDice ? "⚡ Dados Máx ON" : "⚡ Máx"}
+              </button>
             </div>
           </div>
 
@@ -508,6 +527,12 @@ export function CombatPanel({
               (() => {
                 const action = grp.items[0].action;
                 const atkPreview = previewAttackBonus(action);
+                const effCrit = resolveCriticalThreshold(
+                  action.criticalThreshold ?? 20,
+                  allEffects,
+                  Array.from(new Set(["attack", ...action.tags])),
+                  effective.variables,
+                );
                 return (
                   <div
                     key={action.id}
@@ -532,9 +557,9 @@ export function CombatPanel({
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
                         <span>{previewDamageSummary(action)}</span>
-                        {action.criticalThreshold && action.criticalThreshold < 20 && (
+                        {effCrit < 20 && (
                           <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
-                            Crit {action.criticalThreshold}–20
+                            Crit {effCrit}–20
                           </span>
                         )}
                       </div>
@@ -551,7 +576,13 @@ export function CombatPanel({
                         }`}
                       >
                         <span className="text-[10px] uppercase tracking-wider opacity-80">
-                          {critDamageMode ? `Crit ${critMultiplier}×` : "Dano"}
+                          {maximizeDice
+                            ? critDamageMode
+                              ? `Máx ${critMultiplier}×`
+                              : "Máx"
+                            : critDamageMode
+                              ? `Crit ${critMultiplier}×`
+                              : "Dano"}
                         </span>
                         <span className="mt-0.5 font-mono text-xs">
                           {action.damageFormula.split(" ")[0]}

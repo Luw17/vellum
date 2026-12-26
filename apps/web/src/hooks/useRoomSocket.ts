@@ -41,6 +41,7 @@ export interface RoomRollRequest {
   subtitle?: string;
   isCritical?: boolean;
   criticalDiceMultiplier?: number;
+  maximizeDice?: boolean;
   hidden?: boolean;
   damageTypeOverride?: string;
   extraDamageParts?: DamagePart[];

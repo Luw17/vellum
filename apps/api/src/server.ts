@@ -319,6 +319,7 @@ const createCatalogClassSchema = z.object({
         maxFormula: z.string().min(1).max(60),
         resetOn: z.enum(["short_rest", "long_rest", "turn", "manual"]),
         subclassId: z.string().optional(),
+        requiredSubclassId: z.string().optional(),
       }),
     )
     .optional(),
@@ -333,6 +334,7 @@ const createCatalogClassSchema = z.object({
         description: z.string().max(400).optional(),
         minLevel: z.number().int().min(1).max(20),
         subclassId: z.string().optional(),
+        requiredSubclassId: z.string().optional(),
         effect: z.record(z.unknown()).optional(),
       }),
     )

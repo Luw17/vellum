@@ -36,7 +36,8 @@ export function collectCharacterEffects(
       if (!classDef) continue;
       for (const feature of classDef.features) {
         if (entry.level < feature.minLevel) continue;
-        if (feature.subclassId && feature.subclassId !== entry.subclassId) continue;
+        const reqSub = feature.requiredSubclassId ?? feature.subclassId;
+        if (reqSub && reqSub !== entry.subclassId) continue;
         if (feature.effect) {
           collected.push(feature.effect);
         }

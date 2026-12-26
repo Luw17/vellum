@@ -89,7 +89,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | Tool | O que faz | Parâmetros principais |
 | --- | --- | --- |
 | \`list_catalog_classes\` | Lista classes (12 D&D 5e + homebrew) | \`query?\` |
-| \`create_catalog_class\` | Cria classe completa com subclasses, conjuração, recursos, **\`classDice\`** (\`@die.<id>\`), **\`collections\`** (com \`catalogSource\`, \`knownLabel\`, \`activeLabel\`, \`knownLimitFormula\`, \`limitFormula\`), **\`rollTables\`** (tabelas compostas como Wild Brew) e \`features\` | \`name\`, \`hitDie\` (obrig.) + opcionais |
+| \`create_catalog_class\` | Cria classe completa com subclasses, conjuração, recursos (aceitam \`requiredSubclassId\`/\`subclassId\`), **\`classDice\`** (\`@die.<id>\`, aceitam \`minLevel\` e \`requiredSubclassId\`), **\`collections\`** (com \`catalogSource\`, \`knownLabel\`, \`activeLabel\`, \`knownLimitFormula\`, \`limitFormula\`), **\`rollTables\`** (tabelas compostas como Wild Brew) e \`features\` (aceitam \`requiredSubclassId\`/\`subclassId\`) | \`name\`, \`hitDie\` (obrig.) + opcionais |
 | \`update_catalog_class\` / \`delete_catalog_class\` | Edita (\`patch\`, ex.: adicionar \`collections\`, \`classDice\`, \`rollTables\`) ou remove uma classe homebrew | \`classId\` (obrig.), \`patch\` (no update) |
 
 ### F. Database Geral — Raças / Espécies
@@ -143,7 +143,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 - **Funções:** \`max(a, b)\`, \`min(a, b)\`, \`floor(x)\`, \`ceil(x)\`
 - **Alvos (\`target\`) de \`Modifier\`:**
   - \`combat:ac\`, \`combat:initiative\`, \`combat:speed\`, \`resource:hp.max\`
-  - \`roll:attack\`, \`roll:damage\` (aceita \`damageType\` opcional, ex.: \`"lightning"\`, \`"poison"\`, \`"piercing"\`, \`"blood"\`, para separar no breakdown de dano e aparecer como checkbox modular na aba Combate!)
+  - \`roll:attack\`, \`roll:damage\` (aceita \`damageType\` opcional, ex.: \`"lightning"\`, \`"poison"\`, \`"piercing"\`, \`"blood"\`, para separar no breakdown de dano e aparecer como checkbox modular na aba Combate!), \`roll:critThreshold\` (ex.: \`phase: "override", overrideOp: "max", formula: "19"\` ou \`phase: "flat", formula: "-1"\` para Crítico 19–20!)
   - \`attr.<id>\`, \`save.<id>\`, \`save.all\`, \`skill.<id>\`
   - \`phase\`: \`"base"\` | \`"flat"\` | \`"mult"\` | \`"override"\`
 
