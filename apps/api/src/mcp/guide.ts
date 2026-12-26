@@ -3,6 +3,7 @@
  * Served automatically via:
  * - MCP `initialize` (`result.instructions`)
  * - MCP `resources/list` + `resources/read` (`vellum://docs/mcp-guide`)
+ * - MCP `prompts/list` + `prompts/get` (`vellum-onboarding`)
  * - MCP tool `get_mcp_guide`
  * - Public HTTP endpoint `GET /mcp/guide`
  *
@@ -10,16 +11,21 @@
  */
 
 export const MCP_GUIDE_RESOURCE_URI = "vellum://docs/mcp-guide";
+export const MCP_GUIDE_PROMPT_NAME = "vellum-onboarding";
 
 export const MCP_INITIALIZE_INSTRUCTIONS = [
   "Você está conectado ao servidor MCP do Vellum (sistema de RPG modular).",
-  "ANTES de criar classes, itens, magias ou fichas complexas, chame a tool `get_mcp_guide` (ou leia o resource `vellum://docs/mcp-guide`) para consultar os schemas exatos, fórmulas e exemplos.",
-  "Regras essenciais para evitar erros:",
-  "1) Ordem recomendada: Campanha -> Magias/Receitas -> Itens (com grantedSpellIds) -> Raças, Talentos e Classes -> Ficha -> Vincular itens/magias/talentos/raça.",
-  "2) Tags de Magias vs Receitas: magias normais usam a tag 'magia' (padrão se omitido). Receitas exclusivas de coleção (ex.: Petiscos de Cozinheiro) devem ser criadas SEM 'magia' (ex.: tags: ['petisco']) para não aparecerem no Grimório normal.",
-  "3) Coleções de Classe (class.collections): suportam catalogSource ({ kind: 'spells', filterTags, filterClasses, allowBrowseAll }), rótulos customizados (knownLabel, activeLabel) e limites próprios (knownLimitFormula, limitFormula). Dados progressivos usam classDice + '@die.<id>'.",
-  "4) Itens que concedem magias: passe grantedSpellIds em create_catalog_item; ao equipar/sintonizar via equip_catalog_item, as magias sincronizam automaticamente no Grimório.",
-  "5) Proficiências da ficha: use SEMPRE 'armors' (plural) e 'tools' como lista de objetos { id, name, defaultAttribute, proficiency }.",
+  "",
+  "⚠️ LEIA PRIMEIRO (OBRIGATÓRIO): Antes de criar ou editar classes, itens, armas, magias, monstros ou fichas, CHAME a tool `get_mcp_guide` (ou leia o resource `vellum://docs/mcp-guide` / prompt `vellum-onboarding`). O guia contém todos os schemas exatos, fórmulas do @vellum/core e exemplos prontos.",
+  "",
+  "Resumo rápido das regras essenciais:",
+  "1) Ordem recomendada: Campanha -> Magias/Receitas -> Itens (com grantedSpellIds/grantedCollections) -> Raças, Talentos e Classes -> Ficha -> Vincular itens/magias/talentos/raça.",
+  "2) Tags de Magias vs Receitas: magias normais usam a tag 'magia' (padrão se omitido). Receitas exclusivas de coleção (ex.: Petiscos de Cozinheiro) devem ser criadas SEM 'magia' (ex.: tags: ['petisco']) para não poluir o Grimório normal.",
+  "3) Coleções de Classe (class.collections) e classCollections: suportam catalogSource ({ kind: 'spells', filterTags, filterClasses, allowBrowseAll }), rótulos customizados (knownLabel, activeLabel) e limites próprios. Na ficha (patch.classCollections), a chave é DIRETAMENTE o collection.id (NUNCA use prefixo classId:).",
+  "4) Itens com poderes: create_catalog_item aceita grantedSpellIds (sincroniza magias no Grimório) e grantedCollections + grantedCollectionsActivation ('equipped' | 'carried') para coleções concedidas por itens.",
+  "5) Combate modular (checkboxes) & dano composto: buffs opcionais (Ataque Furtivo, Sharpshooter, Thunder Monger, Arma Alquímica) devem ser cadastrados em activeEffects/feats com modifiers target 'roll:attack' ou 'roll:damage' (com damageType opcional) e enabled: false quando opcionais. Armas com múltiplos tipos de dano usam damageParts[] e damageTypeOptions[].",
+  "6) Tabelas Roláveis Compostas (rollTables, ex.: Wild Brew): cada entrada em subtables[].entries aceita effectFormula, effectDamageType e effectModifierFormula (ex.: '+2d10', '-1d10') para o botão 'Rolar Efeito' em 1 clique.",
+  "7) Proficiências da ficha: use SEMPRE 'armors' (plural) e 'tools' como lista de objetos { id, name, defaultAttribute, proficiency }.",
 ].join("\n");
 
 export const MCP_FULL_GUIDE_MD = `# Vellum MCP — Guia Oficial para Agentes de IA
@@ -28,13 +34,18 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 
 ---
 
-## 1. Conexão e Autenticação
+## 1. Conexão, Descoberta e Autenticação
 
 - **Endpoint MCP (JSON-RPC 2.0 over HTTP):** \`https://vellum.luw17.online/mcp\`
 - **Guia público em Markdown:** \`GET https://vellum.luw17.online/mcp/guide\`
+- **Descoberta automática no MCP:**
+  - \`initialize\` → retorna resumo obrigatório em \`result.instructions\`
+  - \`tools/call\` → \`get_mcp_guide\` (primeira tool da lista)
+  - \`resources/read\` → \`vellum://docs/mcp-guide\`
+  - \`prompts/get\` → \`vellum-onboarding\`
 - **Header de autenticação:** \`Authorization: Bearer vlm_<SUA_API_KEY>\`
-- **Protocolo:** \`2024-11-05\` (\`initialize\`, \`tools/list\`, \`tools/call\`, \`resources/list\`, \`resources/read\`).
-- **Escopo:** Tudo criado na **Database Geral** (itens, magias/receitas, classes, raças, talentos) fica salvo no banco persistente e disponível para **todas as mesas/campanhas**. Fichas e campanhas pertencem à conta autenticada.
+- **Protocolo:** \`2024-11-05\` (\`initialize\`, \`tools/list\`, \`tools/call\`, \`resources/list\`, \`resources/read\`, \`prompts/list\`, \`prompts/get\`).
+- **Escopo:** Tudo criado na **Database Geral** (itens, magias/receitas, classes, raças, talentos, monstros) fica salvo no banco persistente e disponível para **todas as mesas/campanhas**. Fichas e campanhas pertencem à conta autenticada.
 
 ---
 
@@ -43,7 +54,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 ### A. Documentação, Conta e Rolagem
 | Tool | O que faz | Parâmetros principais |
 | --- | --- | --- |
-| \`get_mcp_guide\` | Retorna este guia completo sempre atualizado | — |
+| \`get_mcp_guide\` | Retorna este guia completo sempre atualizado (**chame primeiro!**) | — |
 | \`whoami\` | Retorna dados da conta autenticada | — |
 | \`roll_formula\` | Avalia qualquer fórmula de dados no \`@vellum/core\` (usando variáveis e \`@die.*\` da ficha se \`characterId\` for informado) | \`expression\` (obrig.), \`characterId?\` |
 
@@ -58,7 +69,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | Tool | O que faz | Parâmetros principais |
 | --- | --- | --- |
 | \`list_catalog_items\` | Busca itens na Database Geral (D&D 5e + customizados) | \`category?\`, \`armorType?\`, \`query?\`, \`tag?\` |
-| \`create_catalog_item\` | Cria qualquer item (\`weapon\`, \`armor\`, \`shield\`, \`accessory\`, \`gear\`) com raridade, sintonização, \`armor\`, \`weapon\`, \`effect\`, **\`grantedSpellIds\`** e **\`grantedCollections\`** (com \`grantedCollectionsActivation\`: \`"equipped"\` ou \`"carried"\`) | \`name\`, \`category\` (obrig.) + opcionais |
+| \`create_catalog_item\` | Cria qualquer item (\`weapon\`, \`armor\`, \`shield\`, \`accessory\`, \`gear\`) com raridade, sintonização, \`armor\`, \`weapon\` (com \`damageParts\` e \`damageTypeOptions\`), \`effect\`, **\`grantedSpellIds\`** e **\`grantedCollections\`** (com \`grantedCollectionsActivation\`: \`"equipped"\` ou \`"carried"\`) | \`name\`, \`category\` (obrig.) + opcionais |
 | \`create_catalog_armor\` | Atalho para criar armadura ou escudo | \`name\`, \`armorType\`, \`baseAc\` (obrig.) + opcionais |
 | \`equip_catalog_item\` | Adiciona item do catálogo à ficha, com opção de já equipar, sintonizar e **sincronizar \`grantedSpellIds\`** automaticamente no Grimório | \`characterId\`, \`catalogItemId\` (obrig.), \`equip?\`, \`attune?\` |
 | \`update_catalog_item\` / \`delete_catalog_item\` | Edita (\`patch\`) ou remove um item customizado da Database Geral | \`itemId\` (obrig.), \`patch\` (no update) |
@@ -71,12 +82,12 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | \`add_spell_to_character\` | Adiciona magia da Database Geral ao Grimório da ficha | \`characterId\`, \`catalogSpellId\` (obrig.), \`prepared?\` |
 | \`update_catalog_spell\` / \`delete_catalog_spell\` | Edita (\`patch\`, ex.: \`tags\`, \`classes\`) ou remove uma magia/receita customizada | \`spellId\` (obrig.), \`patch\` (no update) |
 
-### E. Database Geral — Classes Homebrew (Dados Progressivos e Coleções)
+### E. Database Geral — Classes Homebrew (Dados Progressivos, Coleções e RollTables)
 | Tool | O que faz | Parâmetros principais |
 | --- | --- | --- |
 | \`list_catalog_classes\` | Lista classes (12 D&D 5e + homebrew) | \`query?\` |
-| \`create_catalog_class\` | Cria classe completa com subclasses, conjuração, recursos, **\`classDice\`** (\`@die.<id>\`), **\`collections\`** (com \`catalogSource\`, \`knownLabel\`, \`activeLabel\`, \`knownLimitFormula\`, \`limitFormula\`) e \`features\` | \`name\`, \`hitDie\` (obrig.) + opcionais |
-| \`update_catalog_class\` / \`delete_catalog_class\` | Edita (\`patch\`, ex.: adicionar \`collections\` e \`classDice\`) ou remove uma classe homebrew | \`classId\` (obrig.), \`patch\` (no update) |
+| \`create_catalog_class\` | Cria classe completa com subclasses, conjuração, recursos, **\`classDice\`** (\`@die.<id>\`), **\`collections\`** (com \`catalogSource\`, \`knownLabel\`, \`activeLabel\`, \`knownLimitFormula\`, \`limitFormula\`), **\`rollTables\`** (tabelas compostas como Wild Brew) e \`features\` | \`name\`, \`hitDie\` (obrig.) + opcionais |
+| \`update_catalog_class\` / \`delete_catalog_class\` | Edita (\`patch\`, ex.: adicionar \`collections\`, \`classDice\`, \`rollTables\`) ou remove uma classe homebrew | \`classId\` (obrig.), \`patch\` (no update) |
 
 ### F. Database Geral — Raças / Espécies
 | Tool | O que faz | Parâmetros principais |
@@ -90,7 +101,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | Tool | O que faz | Parâmetros principais |
 | --- | --- | --- |
 | \`list_catalog_feats\` | Lista talentos da Database Geral | \`query?\` |
-| \`create_catalog_feat\` | Cria talento com \`effect\`, \`grantedSpellIds\`, \`grantedSaveProficiencies\` e \`grantedResource\` | \`name\` (obrig.) + opcionais |
+| \`create_catalog_feat\` | Cria talento com \`effect\` (incluindo \`roll:attack\` / \`roll:damage\` para virar checkbox modular em Combate), \`grantedSpellIds\`, \`grantedSaveProficiencies\` e \`grantedResource\` | \`name\` (obrig.) + opcionais |
 | \`add_feat_to_character\` | Aplica talento na ficha (suporta \`selectedAbility\`, \`selectedSpellIds\` e concede magias/recursos automaticamente) | \`characterId\`, \`catalogFeatId\` (obrig.) + escolhas |
 | \`update_catalog_feat\` / \`delete_catalog_feat\` | Edita (\`patch\`) ou remove um talento customizado | \`featId\` (obrig.), \`patch\` (no update) |
 
@@ -100,10 +111,10 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 | \`list_characters\` | Lista fichas da conta (resumo efetivo) | — |
 | \`get_character\` | Retorna \`base\` + \`effective\` (calculado pelo motor) | \`characterId\` (obrig.) |
 | \`create_character\` | Cria ficha (suporta multiclasse \`classes[]\`, atributos, perícias, HP, XP, avatar, campanha, proficiências) | \`name\` (obrig.) + opcionais |
-| \`update_character\` | Atualiza qualquer campo da ficha (\`spellcasting\`, \`classCollections\`, \`classDiceOverrides\`, \`hp\`, \`classes\`, etc.) | \`characterId\`, \`patch\` (obrig.) |
+| \`update_character\` | Atualiza qualquer campo da ficha (\`spellcasting\`, \`classCollections\`, \`classDiceOverrides\`, \`rollTables\`, \`hp\`, \`classes\`, \`activeEffects\`, \`actions\`, etc.) | \`characterId\`, \`patch\` (obrig.) |
 | \`delete_character\` | Remove ficha da conta | \`characterId\` (obrig.) |
-| \`add_effect\` | Adiciona buff/debuff/passiva estruturada | \`characterId\`, \`effect\` (obrig.) |
-| \`add_action\` | Adiciona ataque ou ação rápida | \`characterId\`, \`action\` (obrig.) |
+| \`add_effect\` | Adiciona buff/debuff/passiva estruturada (com \`roll:attack\`/\`roll:damage\` vira checkbox modular na aba Combate) | \`characterId\`, \`effect\` (obrig.) |
+| \`add_action\` | Adiciona ataque ou ação rápida (suporta \`damageParts[]\`, \`damageTypeOptions[]\` e \`weaponGroup\`) | \`characterId\`, \`action\` (obrig.) |
 | \`add_equipment\` | Adiciona equipamento direto na ficha (fora do catálogo) | \`characterId\`, \`item\` (obrig.) |
 | \`add_inventory_item\` | Adiciona consumível/estoque à mochila (com \`rollFormula\` opcional) | \`characterId\`, \`item\` (obrig.) |
 | \`update_currency\` | Atualiza carteira de moedas (\`cp\`, \`sp\`, \`ep\`, \`gp\`, \`pp\`) | \`characterId\`, \`currency\` (obrig.) |
@@ -128,36 +139,123 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 - **Funções:** \`max(a, b)\`, \`min(a, b)\`, \`floor(x)\`, \`ceil(x)\`
 - **Alvos (\`target\`) de \`Modifier\`:**
   - \`combat:ac\`, \`combat:initiative\`, \`combat:speed\`, \`resource:hp.max\`
-  - \`roll:attack\`, \`roll:damage\` (aceita \`damageType\` opcional, ex.: \`"lightning"\`, \`"poison"\`, \`"piercing"\`, para separar no breakdown de dano e aparecer como checkbox modular na aba Combate!), \`attr.<id>\`, \`save.<id>\`, \`save.all\`, \`skill.<id>\`
+  - \`roll:attack\`, \`roll:damage\` (aceita \`damageType\` opcional, ex.: \`"lightning"\`, \`"poison"\`, \`"piercing"\`, \`"blood"\`, para separar no breakdown de dano e aparecer como checkbox modular na aba Combate!)
+  - \`attr.<id>\`, \`save.<id>\`, \`save.all\`, \`skill.<id>\`
   - \`phase\`: \`"base"\` | \`"flat"\` | \`"mult"\` | \`"override"\`
 
 ---
 
 ## 4. Exemplos de Payloads Prontos
 
-### 4.1 Item mágico que concede magias (\`create_catalog_item\`)
+### 4.1 Item mágico que concede magias e/ou coleções (\`create_catalog_item\`)
+- \`grantedSpellIds\`: sincroniza magias no Grimório automaticamente ao equipar/sintonizar via \`equip_catalog_item\`.
+- \`grantedCollections\`: injeta coleções próprias na aba **Coleções** (ex.: modos de munição de uma Caixa de Munição, grimório portátil). Use \`grantedCollectionsActivation: "equipped"\` (padrão, respeita sintonização) ou \`"carried"\` (ativo só de estar na mochila/ficha).
+
 \`\`\`json
 {
-  "name": "Anel das Chamas Etéreas",
+  "name": "Caixa de Munição Elemental",
   "category": "accessory",
   "rarity": "rare",
-  "accessorySlot": "ring",
+  "accessorySlot": "other",
   "requiresAttunement": true,
-  "tags": ["fogo", "anel", "magico"],
-  "grantedSpellIds": ["dnd5e-spell-burning-hands", "dnd5e-spell-misty-step"],
-  "effect": {
-    "id": "eff-anel-chamas",
-    "name": "Anel das Chamas Etéreas",
-    "source": "item:anel-chamas",
-    "enabled": true,
-    "duration": { "type": "permanent" },
-    "modifiers": [{ "target": "combat:ac", "phase": "flat", "formula": "1" }],
-    "defenses": [{ "damageType": "fire", "kind": "resistance" }]
+  "tags": ["municao", "elemental", "magico"],
+  "grantedSpellIds": ["dnd5e-spell-burning-hands"],
+  "grantedCollectionsActivation": "equipped",
+  "grantedCollections": [
+    {
+      "id": "modos-municao-elemental",
+      "name": "Modos de Munição",
+      "mode": "picks",
+      "knownLabel": "Modos Disponíveis",
+      "activeLabel": "Modo Carregado",
+      "limitFormula": "1",
+      "entries": [
+        {
+          "id": "modo-eletrico",
+          "name": "Munição Elétrica (+1d6 elétrico)",
+          "description": "Adiciona 1d6 de dano elétrico aos disparos.",
+          "effect": {
+            "id": "eff-municao-eletrica",
+            "name": "Munição Elétrica",
+            "source": "item:caixa-municao",
+            "enabled": true,
+            "duration": { "type": "permanent" },
+            "modifiers": [
+              { "target": "roll:damage", "phase": "flat", "formula": "1d6", "damageType": "lightning" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+\`\`\`
+
+### 4.2 Arma com múltiplos tipos de dano (\`damageParts\`) e modos agrupados (\`add_action\`)
+- Para armas que causam **dois ou mais tipos de dano simultâneos** (ex.: \`4d6 piercing + 3d8 blood\`), preencha \`damageParts\` (cada parte com \`formula\` e \`damageType\`). A UI exibe todas as partes na prévia do botão e separa cada tipo no breakdown da rolagem (incluindo críticos 2× / 3×).
+- Para armas que podem alternar o tipo de dano principal, preencha \`damageTypeOptions: ["piercing", "lightning", "fire"]\`.
+- Para agrupar vários modos de disparo/ataque sob a mesma arma na aba Combate, defina \`weaponGroup\` igual em todos os modos (ou use o padrão \`"Nome da Arma — Modo"\`).
+
+\`\`\`json
+{
+  "characterId": "char-...",
+  "action": {
+    "name": "Veia de Aço — Disparo Rápido (4 Tiros)",
+    "weaponGroup": "Veia de Aço",
+    "kind": "attack",
+    "tags": ["weapon", "ranged", "firearm"],
+    "attackBonusFormula": "@dex.mod + @pb + 2",
+    "damageFormula": "4d6",
+    "damageType": "piercing",
+    "damageParts": [
+      { "formula": "4d6", "damageType": "piercing" },
+      { "formula": "3d8", "damageType": "blood" }
+    ],
+    "damageTypeOptions": ["piercing", "lightning", "fire", "cold"]
   }
 }
 \`\`\`
 
-### 4.2 Classe Alquimista com Livro de Receitas puxando todas as magias (\`create_catalog_class\`)
+### 4.3 Checkboxes modulares de combate (\`add_effect\` e \`feats\`)
+Qualquer efeito em \`character.activeEffects\` (ou talento em \`character.feats\`) que possua modificadores em \`roll:attack\` ou \`roll:damage\` aparece automaticamente como **checkbox clicável na aba Combate**, atualizando a prévia dos botões de Ataque e Dano em tempo real e separando o dano extra no breakdown!
+- Deixe \`"enabled": false\` para buffs opcionais que o jogador liga/desliga por turno (ex.: **Ataque Furtivo**, **Sharpshooter**, **Thunder Monger**, **Arma Alquímica**).
+- **IMPORTANTE:** NÃO embuta esses bônus fixos dentro da \`damageFormula\` da arma — cadastre-os como \`activeEffects\` opcionais com \`damageType\` explícito!
+
+\`\`\`json
+{
+  "characterId": "char-...",
+  "effect": {
+    "id": "eff-ataque-furtivo",
+    "name": "Ataque Furtivo (Ladino)",
+    "source": "class:rogue",
+    "enabled": false,
+    "duration": { "type": "permanent" },
+    "modifiers": [
+      { "target": "roll:damage", "phase": "flat", "formula": "3d6", "damageType": "piercing" }
+    ]
+  }
+}
+\`\`\`
+
+Exemplo com penalidade de acerto + bônus de dano (ex.: **Atirador Aguçado / Sharpshooter**):
+\`\`\`json
+{
+  "characterId": "char-...",
+  "effect": {
+    "id": "eff-sharpshooter",
+    "name": "Atirador Aguçado (-5 / +10)",
+    "source": "feat:sharpshooter",
+    "enabled": false,
+    "duration": { "type": "permanent" },
+    "modifiers": [
+      { "target": "roll:attack", "phase": "flat", "formula": "-5" },
+      { "target": "roll:damage", "phase": "flat", "formula": "10", "damageType": "piercing" }
+    ]
+  }
+}
+\`\`\`
+
+### 4.4 Classe Alquimista com Livro de Receitas puxando todas as magias (\`create_catalog_class\`)
 \`\`\`json
 {
   "name": "Alquimista",
@@ -186,7 +284,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 }
 \`\`\`
 
-### 4.3 Classe Cozinheiro puxando apenas receitas com tag \`petisco\` + Dado Progressivo
+### 4.5 Classe Cozinheiro puxando apenas receitas com tag \`petisco\` + Dado Progressivo
 \`\`\`json
 {
   "name": "Cozinheiro",
@@ -225,7 +323,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 }
 \`\`\`
 
-### 4.4 Preencher Coleções na Ficha (\`update_character\` → \`patch.classCollections\`)
+### 4.6 Preencher Coleções na Ficha (\`update_character\` → \`patch.classCollections\`)
 > **IMPORTANTE:** A chave em \`classCollections\` é **diretamente o \`collection.id\`** (ex.: \`"livro-receitas"\`, \`"petiscos"\`, \`"infusoes"\`) — **NÃO** use prefixo \`classId:\`.
 \`\`\`json
 {
@@ -250,7 +348,16 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 }
 \`\`\`
 
-### 4.5 Tabelas Roláveis Compostas em Classes ou Fichas (\`rollTables\`, ex.: Wild Brew)
+### 4.7 Tabelas Roláveis Compostas (\`rollTables\`, ex.: Wild Brew)
+Podem ser cadastradas tanto na **classe** (\`create_catalog_class\` / \`update_catalog_class\`) quanto direto na **ficha** (\`update_character\` → \`patch.rollTables\`).
+- \`minClassLevel?\` e \`requiredSubclassId?\`: filtram automaticamente quando a tabela aparece na aba Coleções.
+- Cada entrada de \`subtables[].entries\` aceita:
+  - \`min\`, \`max\`, \`title\`, \`description\`
+  - \`effectFormula?\`: fórmula base do efeito/dano/cura (ex.: \`"4d10"\`)
+  - \`effectDamageType?\`: tipo de dano ou rótulo (ex.: \`"acid"\`, \`"fire"\`, \`"healing"\`)
+  - \`effectModifierFormula?\`: modificador de dados que aquela subtabela soma ou subtrai no efeito final (ex.: \`"+2d10"\`, \`"+1d10"\`, \`"-1d10"\`)
+- Na interface, o card montado combina \`effectFormula\` + todos os \`effectModifierFormula\` sorteados + o campo opcional **"Mod. nos dados do efeito"** (ex.: \`+2d10\` do *Trouble Brewing*) e exibe o botão **"Rolar Efeito"** em 1 clique.
+
 \`\`\`json
 {
   "rollTables": [
@@ -265,7 +372,20 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
           "name": "Área / Entrega",
           "formula": "1d12",
           "entries": [
-            { "min": 1, "max": 1, "title": "Alvo Único", "description": "Afeta 1 criatura.", "effectModifierFormula": "+2d10" }
+            {
+              "min": 1,
+              "max": 1,
+              "title": "Alvo Único",
+              "description": "Afeta 1 criatura.",
+              "effectModifierFormula": "+2d10"
+            },
+            {
+              "min": 10,
+              "max": 12,
+              "title": "Cone 9 m",
+              "description": "Todas as criaturas em cone de 9 m.",
+              "effectModifierFormula": "-1d10"
+            }
           ]
         },
         {
@@ -273,7 +393,14 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
           "name": "Efeito",
           "formula": "1d20",
           "entries": [
-            { "min": 1, "max": 1, "title": "Explosão Ácida", "description": "4d10 ácido.", "effectFormula": "4d10", "effectDamageType": "acid" }
+            {
+              "min": 1,
+              "max": 1,
+              "title": "Explosão Ácida",
+              "description": "4d10 de dano ácido (Salv. DES metade).",
+              "effectFormula": "4d10",
+              "effectDamageType": "acid"
+            }
           ]
         }
       ]
@@ -282,12 +409,34 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 }
 \`\`\`
 
+### 4.8 Monstros & NPCs customizados (\`create_catalog_monster\`)
+\`\`\`json
+{
+  "name": "Golem de Vapor",
+  "cr": "5",
+  "hpMax": 95,
+  "ac": 16,
+  "initiativeBonus": 1,
+  "resistances": ["fire", "piercing"],
+  "immunities": ["poison"],
+  "attacks": [
+    {
+      "name": "Punho Pressurizado",
+      "attackBonus": 7,
+      "damageFormula": "2d8 + 4",
+      "damageType": "bludgeoning"
+    }
+  ],
+  "notes": "Ao cair abaixo de 50% HP, libera nuvem de vapor (3d6 fogo, Salv. CON CD 14)."
+}
+\`\`\`
+
 ---
 
-## 5. Ordem Recomendada & Cuidados Obrigatórios
+## 5. Ordem Recomendada, Erros Comuns & Checklist de Validação
 
 1. **Ordem de importação:** \`create_campaign\`/\`patch_campaign\` → \`create_catalog_spell\` → \`create_catalog_item\`/\`create_catalog_armor\` → \`create_catalog_race\` / \`create_catalog_feat\` / \`create_catalog_class\` → \`create_character\` → \`set_character_race\`, \`add_feat_to_character\`, \`equip_catalog_item\`, \`add_spell_to_character\`, \`update_character\`, \`add_inventory_item\`, \`update_currency\`, \`add_resource\`, \`add_companion\`, \`add_note\`.
-2. **\`proficiencies\` sempre estruturado:**
+2. **\`proficiencies\` sempre estruturado (use \`armors\` no plural!):**
    \`\`\`json
    {
      "armors": ["light", "medium"],
@@ -300,5 +449,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
    }
    \`\`\`
 3. **Tags de magia vs receita:** para uma magia normal aparecer no Grimório, mantenha a tag \`"magia"\` (ou omita \`tags\`). Para petiscos/receitas exclusivas de coleção de classe, passe apenas \`tags: ["petisco"]\` (sem \`"magia"\`).
-4. **Validação final:** chame \`get_character\` após concluir a ficha e verifique \`effective\` (CA, HP, perícias, CD, \`@die.*\` e magias sincronizadas).
+4. **Chaves de \`classCollections\`:** sempre \`collection.id\` puro (ex.: \`"petiscos"\`), nunca \`"classId:petiscos"\`.
+5. **Buffs opcionais vs dano fixo:** coloque bônus situacionais/opcionais (Ataque Furtivo, Sharpshooter, Thunder Monger, Arma Alquímica) em \`activeEffects\` com \`enabled: false\` e \`damageType\` preenchido — não dentro da \`damageFormula\` da arma.
+6. **Validação final obrigatória:** chame \`get_character\` após concluir a ficha e verifique \`effective\` (CA, HP, perícias, CD, \`@die.*\`, \`damageParts\` e magias sincronizadas).
 `;

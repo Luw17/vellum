@@ -50,6 +50,14 @@ describe("Vellum MCP Server (/mcp) & Personal API Keys", () => {
     expect(readGuideRes.statusCode).toBe(200);
     expect(readGuideRes.json().result.contents[0].text).toContain("Vellum MCP");
 
+    const promptsRes = await mcpCall("prompts/list");
+    expect(promptsRes.statusCode).toBe(200);
+    expect(promptsRes.json().result.prompts[0].name).toBe("vellum-onboarding");
+
+    const getPromptRes = await mcpCall("prompts/get", { name: "vellum-onboarding" });
+    expect(getPromptRes.statusCode).toBe(200);
+    expect(getPromptRes.json().result.messages[0].content.text).toContain("effectModifierFormula");
+
     const guideToolRes = await mcpCall("tools/call", { name: "get_mcp_guide", arguments: {} });
     expect(guideToolRes.statusCode).toBe(200);
     expect(guideToolRes.json().result.content[0].text).toContain("catalogSource");

@@ -31,7 +31,12 @@ import type { ItemDatabaseStore } from "../items/store.js";
 import type { MonsterDatabaseStore } from "../monsters/store.js";
 import type { RaceDatabaseStore } from "../races/store.js";
 import type { SpellDatabaseStore } from "../spells/store.js";
-import { MCP_FULL_GUIDE_MD, MCP_GUIDE_RESOURCE_URI, MCP_INITIALIZE_INSTRUCTIONS } from "./guide.js";
+import {
+  MCP_FULL_GUIDE_MD,
+  MCP_GUIDE_PROMPT_NAME,
+  MCP_GUIDE_RESOURCE_URI,
+  MCP_INITIALIZE_INSTRUCTIONS,
+} from "./guide.js";
 
 export interface McpStores {
   itemsDb?: ItemDatabaseStore;
@@ -61,7 +66,7 @@ const MCP_TOOLS = [
   {
     name: "get_mcp_guide",
     description:
-      "Retorna o guia completo e atualizado do servidor MCP do Vellum (todas as tools, schemas, fórmulas, tags de magia vs receitas, coleções de classe e cuidados para evitar erros). Chame antes de criar conteúdo complexo.",
+      "[LEIA PRIMEIRO] Retorna o guia completo e sempre atualizado do servidor MCP do Vellum (todas as 48 tools, schemas exatos, fórmulas @vellum/core, combate modular, damageParts, rollTables/Wild Brew, coleções de classe e erros comuns). Chame antes de criar ou editar conteúdo complexo.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -690,8 +695,53 @@ export function handleMcpRequest(
         capabilities: {
           tools: {},
           resources: {},
+          prompts: {},
         },
         instructions: MCP_INITIALIZE_INSTRUCTIONS,
+      },
+    };
+  }
+
+  if (body.method === "prompts/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        prompts: [
+          {
+            name: MCP_GUIDE_PROMPT_NAME,
+            description:
+              "Guia completo de onboarding do Vellum MCP (schemas, fórmulas, combate modular, rollTables, coleções e boas práticas).",
+            arguments: [],
+          },
+        ],
+      },
+    };
+  }
+
+  if (body.method === "prompts/get") {
+    const promptName = String(body.params?.name ?? "");
+    if (promptName !== MCP_GUIDE_PROMPT_NAME) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `Prompt "${promptName}" not found` },
+      };
+    }
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        description: "Guia oficial do servidor MCP do Vellum.",
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: MCP_FULL_GUIDE_MD,
+            },
+          },
+        ],
       },
     };
   }
@@ -773,7 +823,15 @@ export function handleMcpRequest(
         };
 
       case "whoami":
-        return { jsonrpc: "2.0", id, result: toolResult({ user }) };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult({
+            user,
+            guideHint:
+              "Antes de criar ou editar classes, itens, magias, monstros ou fichas, chame `get_mcp_guide` (ou leia `vellum://docs/mcp-guide`).",
+          }),
+        };
 
       case "list_characters": {
         const list = accounts.listCharacters(user.id).map((char) => {
