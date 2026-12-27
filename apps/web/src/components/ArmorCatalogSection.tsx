@@ -17,6 +17,7 @@ import {
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomItemPayload } from "../hooks/useItemCatalog.js";
+import { normalizeImageUrl } from "../utils/image.js";
 import { EquipmentEditModal } from "./EquipmentEditModal.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
@@ -421,7 +422,7 @@ export function ArmorCatalogSection({
             : undefined,
         tags,
         description: description.trim() || undefined,
-        imageUrl: imageUrl.trim() || undefined,
+        imageUrl: normalizeImageUrl(imageUrl) || undefined,
         armor,
         weapon,
         effect,

@@ -1,5 +1,6 @@
 import type { ClassDefinition, EffectiveCharacter } from "@vellum/core";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { compressImageFileToDataUrl, normalizeImageUrl } from "../utils/image.js";
 import { Tooltip } from "./Tooltip.js";
 import { D20Icon } from "./VellumIcons.js";
 
@@ -47,6 +48,8 @@ export function StatusHeader({
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [avatarDraft, setAvatarDraft] = useState(avatarUrl ?? "");
   const [avatarError, setAvatarError] = useState(false);
+  const [avatarUploadError, setAvatarUploadError] = useState<string | null>(null);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const classSummary =
     effective.classes.length > 0
@@ -203,39 +206,75 @@ export function StatusHeader({
             onSubmit={(e) => {
               e.preventDefault();
               setAvatarError(false);
-              onUpdateAvatarUrl(avatarDraft.trim() || undefined);
+              setAvatarUploadError(null);
+              const normalized = normalizeImageUrl(avatarDraft);
+              onUpdateAvatarUrl(normalized || undefined);
               setAvatarMenuOpen(false);
             }}
-            className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 p-2.5"
+            className="mt-2 flex flex-col gap-2 rounded-xl border border-stone-800 bg-stone-900 p-2.5"
           >
-            <span className="text-[11px] font-semibold text-stone-400">Avatar (URL):</span>
-            <input
-              type="url"
-              value={avatarDraft}
-              onChange={(e) => setAvatarDraft(e.target.value)}
-              placeholder="https://... (imagem do personagem)"
-              className="min-w-[12rem] flex-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-amber-500 px-3 py-1 text-xs font-bold text-stone-950 hover:bg-amber-400"
-            >
-              Salvar
-            </button>
-            {avatarUrl && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-stone-400">Avatar:</span>
+              <input
+                type="text"
+                value={avatarDraft.startsWith("data:") ? "" : avatarDraft}
+                onChange={(e) => setAvatarDraft(e.target.value)}
+                placeholder="Cole link direto ou do Google Drive (qualquer pessoa com o link)"
+                className="min-w-[12rem] flex-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none"
+              />
+              <input
+                ref={avatarFileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  try {
+                    setAvatarUploadError(null);
+                    const dataUrl = await compressImageFileToDataUrl(file, 384);
+                    setAvatarError(false);
+                    setAvatarDraft(dataUrl);
+                    onUpdateAvatarUrl(dataUrl);
+                    setAvatarMenuOpen(false);
+                  } catch (err) {
+                    setAvatarUploadError(
+                      err instanceof Error ? err.message : "Erro ao processar imagem.",
+                    );
+                  }
+                }}
+              />
               <button
                 type="button"
-                onClick={() => {
-                  setAvatarError(false);
-                  setAvatarDraft("");
-                  onUpdateAvatarUrl(undefined);
-                  setAvatarMenuOpen(false);
-                }}
-                className="rounded-lg bg-stone-800 px-2.5 py-1 text-xs text-stone-300 hover:bg-rose-500/20 hover:text-rose-200"
+                onClick={() => avatarFileInputRef.current?.click()}
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
               >
-                Remover
+                Enviar imagem
               </button>
-            )}
+              <button
+                type="submit"
+                className="rounded-lg bg-amber-500 px-3 py-1 text-xs font-bold text-stone-950 hover:bg-amber-400"
+              >
+                Salvar link
+              </button>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvatarError(false);
+                    setAvatarUploadError(null);
+                    setAvatarDraft("");
+                    onUpdateAvatarUrl(undefined);
+                    setAvatarMenuOpen(false);
+                  }}
+                  className="rounded-lg bg-stone-800 px-2.5 py-1 text-xs text-stone-300 hover:bg-rose-500/20 hover:text-rose-200"
+                >
+                  Remover
+                </button>
+              )}
+            </div>
+            {avatarUploadError && <p className="text-[11px] text-rose-400">{avatarUploadError}</p>}
           </form>
         )}
 

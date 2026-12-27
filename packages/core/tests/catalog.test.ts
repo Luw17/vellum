@@ -18,8 +18,8 @@ describe("class catalog, equipment, and actions", () => {
 
     // Unarmored Defense (10 + 2 DEX + 3 CON = 15) + Fighter Defense (+1) + Ring (+1) = 17
     expect(effective.combat.ac).toBe(17);
-    // Athletics: +4 STR + 6 expertise + 2 Champion nv3 = 12
-    expect(effective.skills.athletics?.bonus).toBe(12);
+    // Athletics: +4 STR + 6 expertise = 10 (Champion Extraordinary Athlete unlocks at Fighter level 7)
+    expect(effective.skills.athletics?.bonus).toBe(10);
     // Barbarian level 2 < 5, so Fast Movement (+3m) is NOT applied yet
     expect(effective.combat.speed).toBe(9);
 

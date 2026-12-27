@@ -91,9 +91,9 @@ export const DND5E_STANDARD_CLASSES: Record<string, ClassDefinition> = {
       {
         id: "champion-athletics",
         name: "Atleta Extraordinário",
-        description: "+2 em testes de Atletismo (Campeão nv 3).",
-        minLevel: 3,
-        subclassId: "champion",
+        description: "+2 em testes de Atletismo (Campeão nv 7).",
+        minLevel: 7,
+        requiredSubclassId: "champion",
         effect: {
           id: "class-champion-athletics",
           name: "Atleta Extraordinário",
@@ -228,18 +228,11 @@ export const DND5E_STANDARD_CLASSES: Record<string, ClassDefinition> = {
         minLevel: 1,
       },
       {
-        id: "cunning-initiative",
-        name: "Reflexos de Ladino",
-        description: "+2 na Iniciativa a partir do nível 2.",
+        id: "cunning-action",
+        name: "Ação Astuta (Cunning Action)",
+        description:
+          "Usa Ação Bônus no seu turno para realizar Disparada, Desengajar ou Esconder-se.",
         minLevel: 2,
-        effect: {
-          id: "class-rogue-reflex",
-          name: "Reflexos de Ladino",
-          source: "classe:ladino",
-          enabled: true,
-          duration: { type: "permanent" },
-          modifiers: [{ target: "combat:initiative", phase: "flat", formula: "2" }],
-        },
       },
       {
         id: "uncanny-dodge",
@@ -340,7 +333,7 @@ export const DND5E_STANDARD_CLASSES: Record<string, ClassDefinition> = {
         name: "Discípulo da Vida (+2 Cura)",
         description: "Domínio da Vida: suas magias de cura recuperam +2 PV adicionais.",
         minLevel: 1,
-        subclassId: "life",
+        requiredSubclassId: "life",
         effect: {
           id: "class-cleric-life-heal",
           name: "Discípulo da Vida",
@@ -429,7 +422,7 @@ export const DND5E_STANDARD_CLASSES: Record<string, ClassDefinition> = {
         description:
           "Linhagem Dracônica: CA base 13 + DES sem armadura e +1 HP por nível de Feiticeiro.",
         minLevel: 1,
-        subclassId: "draconic",
+        requiredSubclassId: "draconic",
         effect: {
           id: "class-sorcerer-draconic",
           name: "Resiliência Dracônica",
