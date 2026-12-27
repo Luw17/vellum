@@ -258,7 +258,35 @@ export function App() {
   });
 
   const isGmInSession = room.isConnected ? room.session?.role === "gm" : isCampaignGm;
-  const activeRuleset = activeCampaign?.ruleset ?? DND5E_BASE_RULESET;
+  const activeRuleset = useMemo(() => {
+    const base = activeCampaign?.ruleset ?? DND5E_BASE_RULESET;
+    const extraFromSettings = (
+      activeCampaign?.settings as
+        | {
+            extraSkills?: Array<{
+              id: string;
+              name?: string;
+              defaultAttribute?: string;
+              ability?: string;
+            }>;
+          }
+        | undefined
+    )?.extraSkills;
+    const mergedSkills = base.skills.map((s) => ({
+      ...s,
+      defaultAttribute: (s.defaultAttribute ?? "cha").toLowerCase(),
+    }));
+    for (const sk of extraFromSettings ?? []) {
+      if (sk?.id && !mergedSkills.some((s) => s.id === sk.id)) {
+        mergedSkills.push({
+          id: sk.id,
+          name: sk.name || sk.id,
+          defaultAttribute: (sk.defaultAttribute ?? sk.ability ?? "cha").toLowerCase(),
+        });
+      }
+    }
+    return { ...base, skills: mergedSkills };
+  }, [activeCampaign?.ruleset, activeCampaign?.settings]);
   const effectiveCatalog = useMemo(() => {
     const merged: Record<string, ClassDefinition> = {
       ...STARTER_CLASS_CATALOG,

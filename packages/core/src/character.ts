@@ -288,18 +288,33 @@ export function computeEffectiveCharacter(
     variables[`save.${attrDef.id}`] = Math.floor(globalSaveResult.total);
   }
 
-  // 4. Skills
+  // 4. Skills (ruleset skills + any extra custom skills already set on base.skills)
   const skills: Record<string, EffectiveSkill> = {};
-  for (const skillDef of ruleset.skills) {
+  const computedSkillIds = new Set<string>();
+  const allSkillDefs = [...ruleset.skills];
+  for (const extraSkillId of Object.keys(base.skills ?? {})) {
+    if (!allSkillDefs.some((s) => s.id === extraSkillId)) {
+      allSkillDefs.push({
+        id: extraSkillId,
+        name: extraSkillId,
+        defaultAttribute: "cha",
+      });
+    }
+  }
+
+  for (const skillDef of allSkillDefs) {
+    if (computedSkillIds.has(skillDef.id)) continue;
+    computedSkillIds.add(skillDef.id);
     const prof = base.skills[skillDef.id] ?? "none";
     const profBonus = computeProficiencyValue(prof, proficiencyBonus);
-    const attrMod = attributes[skillDef.defaultAttribute]?.mod ?? 0;
+    const attrKey = (skillDef.defaultAttribute ?? "cha").toLowerCase();
+    const attrMod = attributes[attrKey]?.mod ?? 0;
 
     const skillResult = runModifierPipeline({
       target: `skill:${skillDef.id}`,
       baseFormula: String(attrMod + profBonus),
       baseLabel: skillDef.name,
-      tags: ["check", "skill", `skill:${skillDef.id}`, `attr:${skillDef.defaultAttribute}`],
+      tags: ["check", "skill", `skill:${skillDef.id}`, `attr:${attrKey}`],
       effects: allEffects,
       context: variables,
     });

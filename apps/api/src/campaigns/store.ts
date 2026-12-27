@@ -229,6 +229,27 @@ export class CampaignStore {
         ...camp.settings,
         ...input.settings,
       };
+      const extraFromSettings = (
+        input.settings as {
+          extraSkills?: Array<{
+            id: string;
+            name?: string;
+            defaultAttribute?: string;
+            ability?: string;
+          }>;
+        }
+      ).extraSkills;
+      if (Array.isArray(extraFromSettings)) {
+        for (const sk of extraFromSettings) {
+          if (sk?.id && !camp.ruleset.skills.some((s) => s.id === sk.id)) {
+            camp.ruleset.skills.push({
+              id: sk.id,
+              name: sk.name || sk.id,
+              defaultAttribute: (sk.defaultAttribute ?? sk.ability ?? "cha").toLowerCase(),
+            });
+          }
+        }
+      }
       if (input.settings.proficiencyMode) {
         camp.ruleset.proficiencyBonusFormula =
           input.settings.proficiencyMode === "highest_class"
@@ -237,9 +258,13 @@ export class CampaignStore {
       }
     }
     if (input.addSkill) {
-      const exists = camp.ruleset.skills.some((s) => s.id === input.addSkill?.id);
+      const normalizedSkill = {
+        ...input.addSkill,
+        defaultAttribute: input.addSkill.defaultAttribute.toLowerCase(),
+      };
+      const exists = camp.ruleset.skills.some((s) => s.id === normalizedSkill.id);
       if (!exists) {
-        camp.ruleset.skills.push(input.addSkill);
+        camp.ruleset.skills.push(normalizedSkill);
       }
     }
     if (input.removeSkillId) {

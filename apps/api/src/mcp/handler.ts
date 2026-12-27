@@ -788,6 +788,38 @@ export function handleMcpRequest(
     }
   }
 
+  const computeForChar = (char: BaseCharacter) => {
+    const camp = char.campaignId ? campaigns?.get(char.campaignId) : undefined;
+    const baseRuleset = camp?.ruleset ?? DND5E_BASE_RULESET;
+    const extraFromSettings = (
+      camp?.settings as
+        | {
+            extraSkills?: Array<{
+              id: string;
+              name?: string;
+              defaultAttribute?: string;
+              ability?: string;
+            }>;
+          }
+        | undefined
+    )?.extraSkills;
+    const mergedSkills = [...baseRuleset.skills];
+    for (const sk of extraFromSettings ?? []) {
+      if (sk?.id && !mergedSkills.some((s) => s.id === sk.id)) {
+        mergedSkills.push({
+          id: sk.id,
+          name: sk.name || sk.id,
+          defaultAttribute: (sk.defaultAttribute ?? sk.ability ?? "cha").toLowerCase(),
+        });
+      }
+    }
+    return computeEffectiveCharacter({ ...baseRuleset, skills: mergedSkills }, char, {
+      classCatalog: { ...mergedClassCatalog, ...(camp?.classCatalog ?? {}) },
+      defaultMaxAttunements: camp?.settings.defaultMaxAttunements ?? 3,
+      proficiencyMode: camp?.settings.proficiencyMode,
+    });
+  };
+
   if (body.method === "notifications/initialized") {
     return null;
   }
@@ -945,9 +977,7 @@ export function handleMcpRequest(
 
       case "list_characters": {
         const list = accounts.listCharacters(user.id).map((char) => {
-          const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
-            classCatalog: mergedClassCatalog,
-          });
+          const eff = computeForChar(char);
           return {
             id: char.id,
             name: char.name,
@@ -970,9 +1000,7 @@ export function handleMcpRequest(
             result: toolResult({ error: "Ficha não encontrada." }, true),
           };
         }
-        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
-          classCatalog: mergedClassCatalog,
-        });
+        const effective = computeForChar(char);
         return { jsonrpc: "2.0", id, result: toolResult({ base: char, effective }) };
       }
 
