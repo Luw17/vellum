@@ -2071,6 +2071,14 @@ export function App() {
                         onToggleAttunement={handleToggleAttunement}
                         onUpdateMaxAttunements={handleUpdateMaxAttunements}
                         onRemoveEquipment={handleRemoveEquipment}
+                        onUpdateEquipment={(updatedItem) => {
+                          updateCharacterAndSync((prev) => ({
+                            ...prev,
+                            equipment: (prev.equipment ?? []).map((eq) =>
+                              eq.id === updatedItem.id ? updatedItem : eq,
+                            ),
+                          }));
+                        }}
                         onAddEquipment={handleAddEquipment}
                         onCreateCatalogItem={itemCatalog.createItem}
                         onDeleteCatalogItem={itemCatalog.deleteItem}

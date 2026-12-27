@@ -13,13 +13,29 @@ const VAR_LABELS: Record<string, string> = {
   "@level": "Nível",
 };
 
-function humanizeFormula(formula: string): string {
-  let out = formula.trim();
-  // Strip leading dice notation like "1d20 + (" / "2d20kh1 + (" for base bonus display
-  out = out.replace(/^(?:\d*d\d+(?:kh\d+|kl\d+|dh\d+|dl\d+)?)\s*\+\s*/i, "");
-  if (out.startsWith("(") && out.endsWith(")")) {
+function stripOuterParens(s: string): string {
+  let out = s.trim();
+  while (out.startsWith("(") && out.endsWith(")")) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < out.length; i += 1) {
+      if (out[i] === "(") depth += 1;
+      else if (out[i] === ")") depth -= 1;
+      if (depth === 0 && i < out.length - 1) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (!wrapsWhole) break;
     out = out.slice(1, -1).trim();
   }
+  return out;
+}
+
+function humanizeFormula(formula: string): string {
+  let out = formula.trim();
+  out = out.replace(/^(?:\d*d\d+(?:kh\d+|kl\d+|dh\d+|dl\d+)?)\s*\+\s*/i, "");
+  out = stripOuterParens(out);
   for (const [token, label] of Object.entries(VAR_LABELS)) {
     out = out.replaceAll(token, label);
   }
@@ -29,11 +45,50 @@ function humanizeFormula(formula: string): string {
 function stripLeadingDiceFromResolved(resolved?: string): string | null {
   if (!resolved) return null;
   let out = resolved.trim();
-  out = out.replace(/^\[[^\]]+\]\s*\+\s*/, "");
-  if (out.startsWith("(") && out.endsWith(")")) {
-    out = out.slice(1, -1).trim();
-  }
+  // Remove leading dice output like "[7] + " or "1d20[7] + "
+  out = out.replace(/^(?:\d*d\d+(?:kh\d+|kl\d+|dh\d+|dl\d+)?)?\[[^\]]+\]\s*\+\s*/i, "");
+  out = stripOuterParens(out);
   return out || null;
+}
+
+/**
+ * Splits a purely additive bonus expression into individual `(label, value)` lines
+ * so the breakdown shows 1 line per bonus (e.g. DES +5, Prof +6, Ira de Degurechaff +8).
+ */
+function splitAdditiveBaseTerms(
+  prettyFormula: string,
+  resolvedBonus: string | null,
+  fallbackLabel: string,
+): Array<{ label: string; value: number }> | null {
+  if (!prettyFormula || !resolvedBonus) return null;
+  if (/[*/]/.test(prettyFormula) || /[a-zA-Z]+\(/.test(prettyFormula)) return null;
+
+  const cleanPretty = prettyFormula.replace(/[()]/g, "");
+  const cleanResolved = resolvedBonus.replace(/[()]/g, "");
+
+  const prettyParts = cleanPretty
+    .split(/\s*\+\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const resolvedParts = cleanResolved
+    .split(/\s*\+\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (prettyParts.length < 2 || prettyParts.length !== resolvedParts.length) return null;
+
+  const rows: Array<{ label: string; value: number }> = [];
+  for (let i = 0; i < prettyParts.length; i += 1) {
+    const rawLabel = prettyParts[i] ?? "";
+    const num = Number(resolvedParts[i]);
+    if (!Number.isFinite(num)) return null;
+    const isPlainNumber = /^-?\d+(\.\d+)?$/.test(rawLabel);
+    rows.push({
+      label: isPlainNumber ? fallbackLabel : rawLabel,
+      value: num,
+    });
+  }
+  return rows;
 }
 
 function formatStepValue(phase: string, value: number): string {
@@ -410,11 +465,16 @@ export function RollFeedPanel({
                           .join(" + ");
                         const prettyFormula = humanizeFormula(step.formula);
                         const resolvedBonus = stripLeadingDiceFromResolved(step.resolvedFormula);
+                        const splitTerms = splitAdditiveBaseTerms(
+                          prettyFormula,
+                          resolvedBonus,
+                          step.label,
+                        );
 
                         return (
                           <div key={`${entry.id}-step-${idx}`} className="flex flex-col gap-1">
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-stone-200">
-                              <span className="truncate">
+                            <div className="flex items-start justify-between gap-2 text-[11px] text-stone-200">
+                              <span className="min-w-0 break-words">
                                 <span className="mr-1.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300">
                                   dado
                                 </span>
@@ -424,26 +484,47 @@ export function RollFeedPanel({
                                 {diceSum}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-stone-300">
-                              <span className="truncate">
-                                <span className="mr-1.5 rounded bg-stone-800 px-1 py-0.5 font-mono text-[9px] uppercase text-stone-400">
-                                  base
-                                </span>
-                                <span>{step.label}</span>
+
+                            {splitTerms ? (
+                              splitTerms.map((term, tIdx) => (
+                                <div
+                                  key={`${entry.id}-step-${idx}-t-${tIdx}`}
+                                  className="flex items-start justify-between gap-2 text-[11px] text-stone-300"
+                                >
+                                  <span className="min-w-0 break-words">
+                                    <span className="mr-1.5 rounded bg-stone-800 px-1 py-0.5 font-mono text-[9px] uppercase text-stone-400">
+                                      base
+                                    </span>
+                                    <span>{term.label}</span>
+                                  </span>
+                                  <span className="shrink-0 font-mono text-stone-200">
+                                    {term.value >= 0 ? `+${term.value}` : String(term.value)}
+                                  </span>
+                                </div>
+                              ))
+                            ) : (
+                              <div className="flex flex-col gap-0.5 text-[11px] text-stone-300">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="min-w-0 break-words">
+                                    <span className="mr-1.5 rounded bg-stone-800 px-1 py-0.5 font-mono text-[9px] uppercase text-stone-400">
+                                      base
+                                    </span>
+                                    <span>{step.label}</span>
+                                  </span>
+                                  <span className="shrink-0 font-mono text-stone-200">
+                                    {bonusSum >= 0 ? `+${bonusSum}` : String(bonusSum)}
+                                  </span>
+                                </div>
                                 {prettyFormula && (
-                                  <span className="ml-1.5 font-mono text-[10px] text-stone-400">
-                                    ({prettyFormula}
+                                  <div className="pl-11 font-mono text-[10px] text-stone-400 break-words">
+                                    {prettyFormula}
                                     {resolvedBonus && resolvedBonus !== prettyFormula
                                       ? ` = ${resolvedBonus}`
                                       : ""}
-                                    )
-                                  </span>
+                                  </div>
                                 )}
-                              </span>
-                              <span className="shrink-0 font-mono text-stone-200">
-                                {bonusSum >= 0 ? `+${bonusSum}` : String(bonusSum)}
-                              </span>
-                            </div>
+                              </div>
+                            )}
                           </div>
                         );
                       }
@@ -451,11 +532,11 @@ export function RollFeedPanel({
                       return (
                         <div
                           key={`${entry.id}-step-${idx}`}
-                          className={`flex items-center justify-between gap-2 text-[11px] ${
+                          className={`flex items-start justify-between gap-2 text-[11px] ${
                             step.applied ? "text-stone-300" : "text-stone-500 line-through"
                           }`}
                         >
-                          <span className="truncate">
+                          <span className="min-w-0 break-words">
                             <span className="mr-1.5 rounded bg-stone-800 px-1 py-0.5 font-mono text-[9px] uppercase text-stone-400">
                               {step.phase}
                             </span>

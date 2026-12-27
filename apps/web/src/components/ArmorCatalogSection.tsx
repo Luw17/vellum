@@ -17,6 +17,7 @@ import {
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomItemPayload } from "../hooks/useItemCatalog.js";
+import { EquipmentEditModal } from "./EquipmentEditModal.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
 
@@ -32,6 +33,7 @@ interface ArmorCatalogSectionProps {
   onToggleAttunement: (itemId: string) => string | null;
   onUpdateMaxAttunements: (nextMax: number) => void;
   onRemoveEquipment: (itemId: string) => void;
+  onUpdateEquipment?: (item: EquipmentItem) => void;
   onAddEquipment: (item: EquipmentItem, equipImmediately?: boolean) => void;
   onCreateCatalogItem: (payload: CreateCustomItemPayload) => Promise<CatalogItem>;
   onDeleteCatalogItem: (itemId: string) => Promise<void>;
@@ -154,10 +156,12 @@ export function ArmorCatalogSection({
   onToggleAttunement,
   onUpdateMaxAttunements,
   onRemoveEquipment,
+  onUpdateEquipment,
   onAddEquipment,
   onCreateCatalogItem,
   onDeleteCatalogItem,
 }: ArmorCatalogSectionProps) {
+  const [editingItem, setEditingItem] = useState<EquipmentItem | null>(null);
   const [rightMode, setRightMode] = useState<"database" | "create">("database");
   const [inventorySearch, setInventorySearch] = useState("");
   const [inventoryCategory, setInventoryCategory] = useState<"all" | EquipmentCategory>("all");
@@ -817,6 +821,16 @@ export function ArmorCatalogSection({
                                     }`}
                                   >
                                     {item.equipped ? "Equipado" : "Equipar"}
+                                  </button>
+                                )}
+                                {onUpdateEquipment && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingItem(item)}
+                                    title="Editar equipamento / arma"
+                                    className="rounded-lg bg-stone-900 px-1.5 py-1 text-xs text-stone-400 hover:text-amber-300"
+                                  >
+                                    ✎
                                   </button>
                                 )}
                                 <button
@@ -2009,6 +2023,17 @@ export function ArmorCatalogSection({
           )}
         </div>
       </div>
+      {editingItem && onUpdateEquipment && (
+        <EquipmentEditModal
+          item={editingItem}
+          onClose={() => setEditingItem(null)}
+          onSave={(updated) => {
+            onUpdateEquipment(updated);
+            setEditingItem(null);
+            showNotice(`"${updated.name}" atualizado na ficha.`);
+          }}
+        />
+      )}
     </section>
   );
 }
