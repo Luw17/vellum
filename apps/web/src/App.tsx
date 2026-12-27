@@ -70,7 +70,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { HpManagerModal } from "./components/HpManagerModal.js";
 import { InitiativeBanner } from "./components/InitiativeBanner.js";
 import { LandingHome } from "./components/LandingHome.js";
-import { RollFeedPanel } from "./components/RollFeedPanel.js";
+import { RollFeedContainer } from "./components/RollFeedContainer.js";
 import { SheetPanel } from "./components/SheetPanel.js";
 import { StatusHeader } from "./components/StatusHeader.js";
 import { formatDamageTypePt } from "./i18n.js";
@@ -2457,46 +2457,19 @@ export function App() {
             </button>
           )}
 
-          {/* Slide-over Side Drawer for Roll Feed & Room Chat */}
-          {feedDrawerOpen && (
-            <div className="fixed inset-0 z-40 flex justify-end">
-              <button
-                type="button"
-                aria-label="Fechar painel de rolagens"
-                onClick={() => setFeedDrawerOpen(false)}
-                className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
-              />
-              <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-stone-800 bg-stone-950 p-4 shadow-2xl">
-                <div className="mb-3 flex items-center justify-between border-b border-stone-800 pb-3">
-                  <div className="flex items-center gap-2">
-                    <D20Icon className="h-5 w-5 text-amber-400" />
-                    <h2 className="font-display text-sm font-bold uppercase tracking-wider text-stone-100">
-                      {room.isConnected ? "Sessão & Rolagens" : "Histórico de Rolagens"}
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setFeedDrawerOpen(false)}
-                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs font-semibold text-stone-300 hover:bg-stone-800"
-                  >
-                    Fechar (Esc)
-                  </button>
-                </div>
-                <div className="min-h-0 flex-1">
-                  <RollFeedPanel
-                    entries={feed}
-                    isRoomConnected={room.isConnected}
-                    isGmInSession={isGmInSession}
-                    hiddenRollMode={hiddenRollMode}
-                    onToggleHiddenRoll={() => setHiddenRollMode((prev) => !prev)}
-                    onRollFormula={handleRollCustomFormula}
-                    onSendChat={room.sendChatMessage}
-                    onClearFeed={() => setFeed([])}
-                  />
-                </div>
-              </aside>
-            </div>
-          )}
+          {/* Roll Feed & Room Chat (Side Drawer or Floating Resizable Window) */}
+          <RollFeedContainer
+            open={feedDrawerOpen}
+            onClose={() => setFeedDrawerOpen(false)}
+            entries={feed}
+            isRoomConnected={room.isConnected}
+            isGmInSession={isGmInSession}
+            hiddenRollMode={hiddenRollMode}
+            onToggleHiddenRoll={() => setHiddenRollMode((prev) => !prev)}
+            onRollFormula={handleRollCustomFormula}
+            onSendChat={room.sendChatMessage}
+            onClearFeed={() => setFeed([])}
+          />
 
           <ClassDiceModal
             open={classDiceModalOpen}
