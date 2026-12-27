@@ -23,6 +23,8 @@ export interface PatchCampaignPayload {
     permissions?: Partial<CampaignPermissions>;
   };
   removeMemberUserId?: string;
+  transferOwnerToUserId?: string;
+  keepManageRules?: boolean;
 }
 
 export function useCampaigns(token: string | null) {

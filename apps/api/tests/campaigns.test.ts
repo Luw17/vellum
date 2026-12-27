@@ -97,6 +97,36 @@ describe("Campaigns, table rules, and linked sheets/sessions (/api/campaigns)", 
       );
       expect(promoted?.role).toBe("gm");
       expect(promoted?.permissions?.manageRules).toBe(true);
+
+      // Non-owner GM cannot transfer ownership (403)
+      const nonOwnerTransfer = await app.inject({
+        method: "PATCH",
+        url: `/api/campaigns/${camp.id}`,
+        headers: { authorization: `Bearer ${playerToken}` },
+        payload: { transferOwnerToUserId: playerMember.userId },
+      });
+      expect(nonOwnerTransfer.statusCode).toBe(403);
+
+      // Current owner transfers ownership to playerMember and becomes a player (keeping manageRules only)
+      const transferRes = await app.inject({
+        method: "PATCH",
+        url: `/api/campaigns/${camp.id}`,
+        headers: { authorization: `Bearer ${gmToken}` },
+        payload: {
+          transferOwnerToUserId: playerMember.userId,
+          keepManageRules: true,
+        },
+      });
+      expect(transferRes.statusCode).toBe(200);
+      const afterTransfer = (transferRes.json() as { campaign: Campaign }).campaign;
+      expect(afterTransfer.ownerUserId).toBe(playerMember.userId);
+      const newOwner = afterTransfer.members.find((m) => m.userId === playerMember.userId);
+      const oldOwner = afterTransfer.members.find((m) => m.userId === camp.ownerUserId);
+      expect(newOwner?.role).toBe("gm");
+      expect(oldOwner?.role).toBe("player");
+      expect(oldOwner?.permissions?.manageRules).toBe(true);
+      expect(oldOwner?.permissions?.hiddenRolls).toBe(false);
+      expect(oldOwner?.permissions?.manageCombat).toBe(false);
     }
 
     // 4. Player creates a character linked to this campaign

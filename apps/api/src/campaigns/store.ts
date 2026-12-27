@@ -60,6 +60,8 @@ export interface PatchCampaignInput {
     permissions?: Partial<CampaignPermissions>;
   };
   removeMemberUserId?: string;
+  transferOwnerToUserId?: string;
+  keepManageRules?: boolean;
 }
 
 export class CampaignStore {
@@ -345,6 +347,26 @@ export class CampaignStore {
       }
       if (input.removeMemberUserId !== camp.ownerUserId) {
         camp.members = camp.members.filter((m) => m.userId !== input.removeMemberUserId);
+      }
+    }
+
+    if (input.transferOwnerToUserId) {
+      if (camp.ownerUserId !== requesterUserId) {
+        return { error: "forbidden" };
+      }
+      const nextOwner = camp.members.find((m) => m.userId === input.transferOwnerToUserId);
+      const prevOwner = camp.members.find((m) => m.userId === requesterUserId);
+      if (nextOwner && nextOwner.userId !== camp.ownerUserId) {
+        camp.ownerUserId = nextOwner.userId;
+        nextOwner.role = "gm";
+        nextOwner.permissions = { ...GM_DEFAULT_PERMISSIONS };
+        if (prevOwner) {
+          prevOwner.role = "player";
+          prevOwner.permissions = {
+            ...PLAYER_DEFAULT_PERMISSIONS,
+            manageRules: Boolean(input.keepManageRules),
+          };
+        }
       }
     }
 

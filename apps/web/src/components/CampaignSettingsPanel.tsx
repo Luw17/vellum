@@ -69,6 +69,9 @@ export function CampaignSettingsPanel({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [transferTargetId, setTransferTargetId] = useState<string | null>(null);
+  const [keepManageRules, setKeepManageRules] = useState(true);
+  const isCurrentOwner = currentUserId === campaign.ownerUserId;
 
   const showFeedback = (msg: string) => {
     setError(null);
@@ -403,7 +406,7 @@ export function CampaignSettingsPanel({
                       </div>
 
                       {editable && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             disabled={isBusy}
@@ -416,6 +419,20 @@ export function CampaignSettingsPanel({
                           >
                             {isGmRole ? "Rebaixar p/ Jogador" : "Promover a Mestre"}
                           </button>
+                          {isCurrentOwner && !isSelf && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                setTransferTargetId((prev) =>
+                                  prev === member.userId ? null : member.userId,
+                                )
+                              }
+                              className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                            >
+                              Passar Posse
+                            </button>
+                          )}
                           {!isSelf && (
                             <button
                               type="button"
@@ -429,6 +446,59 @@ export function CampaignSettingsPanel({
                         </div>
                       )}
                     </div>
+
+                    {isCurrentOwner && transferTargetId === member.userId && (
+                      <div className="flex flex-col gap-2 rounded-xl border border-sky-500/35 bg-sky-950/30 p-3 text-xs">
+                        <p className="text-stone-200">
+                          Transferir a posse da campanha para{" "}
+                          <strong className="text-amber-300">{member.displayName}</strong>? Ele(a)
+                          será o(a) novo(a) <strong>Dono / Mestre</strong> e você passará a ser{" "}
+                          <strong>Jogador</strong> (sem acesso a rolagens ocultas, HP de monstros ou
+                          aba Sessão GM).
+                        </p>
+                        <label className="flex items-center gap-2 text-[11px] text-stone-300">
+                          <input
+                            type="checkbox"
+                            checked={keepManageRules}
+                            onChange={(e) => setKeepManageRules(e.target.checked)}
+                            className="accent-amber-500"
+                          />
+                          Manter permissão para editar Regras da Campanha (perícias/tipos de dano —
+                          sem spoilers de combate)
+                        </label>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setTransferTargetId(null)}
+                            className="rounded-lg border border-stone-700 px-3 py-1 text-[11px] font-semibold text-stone-300 hover:bg-stone-800"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setBusyMemberId(member.userId);
+                              try {
+                                await runPatch(
+                                  {
+                                    transferOwnerToUserId: member.userId,
+                                    keepManageRules,
+                                  },
+                                  `Posse transferida para ${member.displayName}. Você agora é Jogador nesta campanha.`,
+                                );
+                                setTransferTargetId(null);
+                              } finally {
+                                setBusyMemberId(null);
+                              }
+                            }}
+                            className="rounded-lg bg-sky-500 px-3 py-1 text-[11px] font-bold text-stone-950 hover:bg-sky-400 disabled:opacity-50"
+                          >
+                            Confirmar Transferência
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Granular permissions */}
                     <div className="flex flex-wrap items-center gap-1.5">

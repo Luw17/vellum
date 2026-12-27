@@ -119,6 +119,8 @@ const patchCampaignSchema = z.object({
     })
     .optional(),
   removeMemberUserId: z.string().min(1).optional(),
+  transferOwnerToUserId: z.string().min(1).optional(),
+  keepManageRules: z.boolean().optional(),
 });
 
 const updateCharacterSchema = z.object({
