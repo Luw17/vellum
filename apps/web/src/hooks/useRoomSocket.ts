@@ -363,6 +363,7 @@ export function useRoomSocket({
       hp?: number;
       ac?: number;
       initiativeBonus?: number;
+      manualInitiative?: number;
       resistances?: string[];
       immunities?: string[];
       vulnerabilities?: string[];
@@ -396,6 +397,20 @@ export function useRoomSocket({
   const gmPruneInactiveCharacters = useCallback(() => {
     sendRaw({ type: "gm_prune_inactive_characters" });
   }, [sendRaw]);
+
+  const gmSetInitiative = useCallback(
+    (characterId: string, initiative: number) => {
+      sendRaw({ type: "gm_set_initiative", characterId, initiative });
+    },
+    [sendRaw],
+  );
+
+  const gmRollInitiativeFor = useCallback(
+    (characterId: string) => {
+      sendRaw({ type: "gm_roll_initiative_for", characterId });
+    },
+    [sendRaw],
+  );
 
   const gmApplyDamage = useCallback(
     (characterId: string, amount: number, damageType: string) => {
@@ -431,6 +446,8 @@ export function useRoomSocket({
     gmRemoveNpc,
     gmRemoveCharacter,
     gmPruneInactiveCharacters,
+    gmSetInitiative,
+    gmRollInitiativeFor,
     gmApplyDamage,
   };
 }

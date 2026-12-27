@@ -134,12 +134,17 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     initiative: z.number().int(),
   }),
   z.object({
+    type: z.literal("gm_roll_initiative_for"),
+    characterId: z.string().min(1),
+  }),
+  z.object({
     type: z.literal("gm_spawn_npc"),
     templateId: z.string().optional(),
     name: z.string().trim().min(1).max(60).optional(),
     hp: z.number().int().min(1).max(9999).optional(),
     ac: z.number().int().min(1).max(50).optional(),
     initiativeBonus: z.number().int().min(-10).max(30).optional(),
+    manualInitiative: z.number().int().min(-20).max(100).optional(),
     resistances: z.array(z.string()).optional(),
     immunities: z.array(z.string()).optional(),
     vulnerabilities: z.array(z.string()).optional(),

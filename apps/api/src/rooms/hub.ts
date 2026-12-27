@@ -243,6 +243,30 @@ export class RoomHub {
           current: msg.current,
           temp: msg.temp,
         });
+
+        if (room.combat.active && room.npcIds.includes(target.id) && target.hp.current <= 0) {
+          const removedIdx = room.combat.entries.findIndex((e) => e.characterId === target.id);
+          if (removedIdx >= 0) {
+            room.combat.entries = room.combat.entries.filter((e) => e.characterId !== target.id);
+            if (removedIdx < room.combat.turnIndex) {
+              room.combat.turnIndex = Math.max(0, room.combat.turnIndex - 1);
+            } else if (room.combat.turnIndex >= room.combat.entries.length) {
+              room.combat.turnIndex = 0;
+            }
+            this.store.save();
+            this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+            const koEvent: RoomFeedEvent = {
+              id: makeEventId(),
+              timestamp: nowTimeLabel(),
+              kind: "system",
+              senderName: "Combate",
+              senderRole: "gm",
+              message: `☠️ ${target.name} chegou a 0 HP e saiu da iniciativa.`,
+            };
+            this.store.appendFeed(roomCode, koEvent);
+            this.broadcast(roomCode, { type: "feed_event", event: koEvent });
+          }
+        }
         return;
       }
 
@@ -395,6 +419,7 @@ export class RoomHub {
         }
         const char = room.characters[msg.characterId];
         if (!char) return;
+        const currentActorId = room.combat.entries[room.combat.turnIndex]?.characterId;
         const npcSet = new Set(room.npcIds);
         const filtered = room.combat.entries.filter((e) => e.characterId !== msg.characterId);
         filtered.push({
@@ -404,6 +429,47 @@ export class RoomHub {
           initiative: msg.initiative,
         });
         room.combat.entries = sortCombatEntries(filtered);
+        if (currentActorId) {
+          const newIdx = room.combat.entries.findIndex((e) => e.characterId === currentActorId);
+          if (newIdx >= 0) room.combat.turnIndex = newIdx;
+        }
+        this.store.save();
+        this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        return;
+      }
+
+      case "gm_roll_initiative_for": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode rolar iniciativa para combatentes.",
+          });
+          return;
+        }
+        const char = room.characters[msg.characterId];
+        if (!char) return;
+        const currentActorId = room.combat.entries[room.combat.turnIndex]?.characterId;
+        const npcSet = new Set(room.npcIds);
+        const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
+          classCatalog: this.getEffectiveClassCatalog(room),
+        });
+        const init = rollD20({
+          label: "Iniciativa",
+          target: "roll:initiative",
+          baseBonusFormula: String(eff.combat.initiative),
+        });
+        const filtered = room.combat.entries.filter((e) => e.characterId !== msg.characterId);
+        filtered.push({
+          characterId: char.id,
+          name: char.name,
+          kind: npcSet.has(char.id) ? "npc" : "player",
+          initiative: init.total,
+        });
+        room.combat.entries = sortCombatEntries(filtered);
+        if (currentActorId) {
+          const newIdx = room.combat.entries.findIndex((e) => e.characterId === currentActorId);
+          if (newIdx >= 0) room.combat.turnIndex = newIdx;
+        }
         this.store.save();
         this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
         return;
@@ -530,10 +596,45 @@ export class RoomHub {
         }
         const template = msg.templateId ? STARTER_NPC_TEMPLATES[msg.templateId] : undefined;
         const npcId = `npc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-        const countSame = room.npcIds.length + 1;
+
+        // Auto-number duplicate NPCs (e.g. "Cantora desafinada #1", "#2", "#3")
+        const rawBaseName = (msg.name ?? template?.name ?? "Inimigo").trim();
+        const baseName = rawBaseName.replace(/\s+#\d+$/, "").trim() || "Inimigo";
+        const existingSameNpcs = room.npcIds
+          .map((id) => room.characters[id])
+          .filter((c): c is BaseCharacter => {
+            if (!c) return false;
+            const cBase = c.name.replace(/\s+#\d+$/, "").trim();
+            return cBase.toLowerCase() === baseName.toLowerCase();
+          });
+
+        let finalNpcName = rawBaseName;
+        let combatRenamed = false;
+        if (existingSameNpcs.length > 0) {
+          let maxNum = 0;
+          for (const existing of existingSameNpcs) {
+            const match = existing.name.match(/\s+#(\d+)$/);
+            if (match?.[1]) {
+              maxNum = Math.max(maxNum, Number.parseInt(match[1], 10));
+            } else {
+              // Rename the unnumbered first instance to "#1"
+              maxNum = Math.max(maxNum, 1);
+              existing.name = `${baseName} #1`;
+              this.broadcast(roomCode, { type: "character_updated", character: existing });
+              for (const entry of room.combat.entries) {
+                if (entry.characterId === existing.id) {
+                  entry.name = existing.name;
+                  combatRenamed = true;
+                }
+              }
+            }
+          }
+          finalNpcName = `${baseName} #${maxNum + 1}`;
+        }
+
         const npc = createNpcCharacter({
           id: npcId,
-          name: msg.name ?? (template ? `${template.name} #${countSame}` : `Inimigo #${countSame}`),
+          name: finalNpcName,
           hp: msg.hp ?? template?.hp ?? 12,
           ac: msg.ac ?? template?.ac ?? 13,
           dexScore:
@@ -585,16 +686,28 @@ export class RoomHub {
         room.npcIds.push(npc.id);
 
         if (room.combat.active) {
-          const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, npc);
-          const init = rollD20({
-            label: "Iniciativa",
-            target: "roll:initiative",
-            baseBonusFormula: String(eff.combat.initiative),
-          });
+          const currentActorId = room.combat.entries[room.combat.turnIndex]?.characterId;
+          let initTotal: number;
+          if (typeof msg.manualInitiative === "number" && !Number.isNaN(msg.manualInitiative)) {
+            initTotal = Math.floor(msg.manualInitiative);
+          } else {
+            const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, npc);
+            initTotal = rollD20({
+              label: "Iniciativa",
+              target: "roll:initiative",
+              baseBonusFormula: String(eff.combat.initiative),
+            }).total;
+          }
           room.combat.entries = sortCombatEntries([
             ...room.combat.entries,
-            { characterId: npc.id, name: npc.name, kind: "npc", initiative: init.total },
+            { characterId: npc.id, name: npc.name, kind: "npc", initiative: initTotal },
           ]);
+          if (currentActorId) {
+            const newIdx = room.combat.entries.findIndex((e) => e.characterId === currentActorId);
+            if (newIdx >= 0) room.combat.turnIndex = newIdx;
+          }
+          this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        } else if (combatRenamed) {
           this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
         }
 
@@ -695,6 +808,31 @@ export class RoomHub {
         };
         this.store.appendFeed(roomCode, dmgEvent);
         this.broadcast(roomCode, { type: "feed_event", event: dmgEvent });
+
+        // Automatically remove defeated NPC (0 HP) from active combat initiative
+        if (room.combat.active && room.npcIds.includes(target.id) && target.hp.current <= 0) {
+          const removedIdx = room.combat.entries.findIndex((e) => e.characterId === target.id);
+          if (removedIdx >= 0) {
+            room.combat.entries = room.combat.entries.filter((e) => e.characterId !== target.id);
+            if (removedIdx < room.combat.turnIndex) {
+              room.combat.turnIndex = Math.max(0, room.combat.turnIndex - 1);
+            } else if (room.combat.turnIndex >= room.combat.entries.length) {
+              room.combat.turnIndex = 0;
+            }
+            this.store.save();
+            this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+            const koEvent: RoomFeedEvent = {
+              id: makeEventId(),
+              timestamp: nowTimeLabel(),
+              kind: "system",
+              senderName: "Combate",
+              senderRole: "gm",
+              message: `☠️ ${target.name} chegou a 0 HP e saiu da iniciativa.`,
+            };
+            this.store.appendFeed(roomCode, koEvent);
+            this.broadcast(roomCode, { type: "feed_event", event: koEvent });
+          }
+        }
         return;
       }
 

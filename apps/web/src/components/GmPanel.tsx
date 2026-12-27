@@ -33,6 +33,7 @@ interface GmPanelProps {
     hp?: number;
     ac?: number;
     initiativeBonus?: number;
+    manualInitiative?: number;
     resistances?: string[];
     immunities?: string[];
     vulnerabilities?: string[];
@@ -50,6 +51,8 @@ interface GmPanelProps {
   onRemoveNpc: (characterId: string) => void;
   onRemoveCharacter: (characterId: string) => void;
   onPruneInactiveCharacters: () => void;
+  onSetInitiative: (characterId: string, initiative: number) => void;
+  onRollInitiativeFor: (characterId: string) => void;
   onApplyDamage: (characterId: string, amount: number, damageType: string) => void;
 }
 
@@ -76,6 +79,8 @@ export function GmPanel({
   onRemoveNpc,
   onRemoveCharacter,
   onPruneInactiveCharacters,
+  onSetInitiative,
+  onRollInitiativeFor,
   onApplyDamage,
 }: GmPanelProps) {
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
@@ -114,6 +119,11 @@ export function GmPanel({
   const [monNotes, setMonNotes] = useState("");
   const [savingMon, setSavingMon] = useState(false);
 
+  // Mid-combat reinforcement initiative mode ("roll" | "manual")
+  const [spawnInitMode, setSpawnInitMode] = useState<"roll" | "manual">("roll");
+  const [spawnManualInit, setSpawnManualInit] = useState("12");
+  const [manualInitInputs, setManualInitInputs] = useState<Record<string, string>>({});
+
   const charList = Object.values(characters);
   const npcSet = new Set(npcIds);
   const onlineCharIds = new Set(
@@ -132,11 +142,17 @@ export function GmPanel({
   );
 
   const spawnFromCatalog = (m: CatalogMonster) => {
+    const manualInit =
+      combat.active && spawnInitMode === "manual"
+        ? Number.parseInt(spawnManualInit, 10)
+        : undefined;
     onSpawnNpc({
       name: m.name,
       hp: m.hpMax,
       ac: m.ac,
       initiativeBonus: m.initiativeBonus,
+      manualInitiative:
+        manualInit !== undefined && !Number.isNaN(manualInit) ? manualInit : undefined,
       resistances: m.resistances,
       immunities: m.immunities,
       vulnerabilities: m.vulnerabilities,
@@ -553,6 +569,44 @@ export function GmPanel({
           </form>
         ) : (
           <div className="mt-2 flex flex-col gap-2">
+            {combat.active && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-1.5 text-[11px]">
+                <span className="font-semibold text-amber-300">Reforço em combate:</span>
+                <div className="flex items-center gap-1 rounded-md bg-stone-950 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSpawnInitMode("roll")}
+                    className={`rounded px-2 py-0.5 font-semibold transition ${
+                      spawnInitMode === "roll"
+                        ? "bg-amber-500/20 text-amber-200"
+                        : "text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    🎲 Rolar inic.
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSpawnInitMode("manual")}
+                    className={`rounded px-2 py-0.5 font-semibold transition ${
+                      spawnInitMode === "manual"
+                        ? "bg-amber-500/20 text-amber-200"
+                        : "text-stone-400 hover:text-stone-200"
+                    }`}
+                  >
+                    ✎ Manual
+                  </button>
+                </div>
+                {spawnInitMode === "manual" && (
+                  <input
+                    type="number"
+                    value={spawnManualInit}
+                    onChange={(e) => setSpawnManualInit(e.target.value)}
+                    aria-label="Iniciativa manual do reforço"
+                    className="w-14 rounded-md border border-stone-700 bg-stone-950 px-2 py-0.5 text-center font-mono text-xs font-bold text-amber-300"
+                  />
+                )}
+              </div>
+            )}
             {catalogMonsters.length > 5 && (
               <input
                 type="text"
@@ -608,6 +662,9 @@ export function GmPanel({
             const isSelected = selectedCharId === char.id;
             const isNpc = npcSet.has(char.id);
             const isOnline = !isNpc && onlineCharIds.has(char.id);
+            const combatEntry = combat.active
+              ? combat.entries.find((e) => e.characterId === char.id)
+              : undefined;
             return (
               <div
                 key={char.id}
@@ -615,7 +672,7 @@ export function GmPanel({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-stone-100">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-stone-100">
                       <span>{char.name}</span>
                       {isNpc ? (
                         <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
@@ -635,6 +692,11 @@ export function GmPanel({
                           )}
                         </>
                       )}
+                      {combatEntry && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                          Inic. {combatEntry.initiative}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px]">
                       <span className="text-rose-400">
@@ -644,7 +706,42 @@ export function GmPanel({
                       <span className="text-stone-400">CA {eff.combat.ac}</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-end gap-1">
+                    {combat.active && !combatEntry && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onRollInitiativeFor(char.id)}
+                          title="Rolar iniciativa e adicionar ao combate"
+                          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-300 hover:bg-amber-500/20"
+                        >
+                          🎲 Inic.
+                        </button>
+                        <input
+                          type="number"
+                          value={manualInitInputs[char.id] ?? ""}
+                          onChange={(e) =>
+                            setManualInitInputs((prev) => ({ ...prev, [char.id]: e.target.value }))
+                          }
+                          placeholder="Inic."
+                          className="w-12 rounded-lg border border-stone-700 bg-stone-900 px-1.5 py-1 text-center font-mono text-[10px] text-stone-100 placeholder:text-stone-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const val = Number.parseInt(manualInitInputs[char.id] ?? "", 10);
+                            if (!Number.isNaN(val)) {
+                              onSetInitiative(char.id, val);
+                              setManualInitInputs((prev) => ({ ...prev, [char.id]: "" }));
+                            }
+                          }}
+                          title="Definir iniciativa manual e entrar no combate"
+                          className="rounded-lg bg-stone-800 px-1.5 py-1 text-[10px] font-bold text-stone-200 hover:bg-amber-500 hover:text-stone-950"
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => setSelectedCharId(isSelected ? null : char.id)}

@@ -1676,10 +1676,12 @@ export function App() {
 
       <InitiativeBanner
         combat={room.combat}
+        characters={room.roomCharacters}
         activeCharacterId={character.id}
         isGm={isGmInSession}
         onNextTurn={room.gmNextTurn}
         onEndCombat={room.gmEndCombat}
+        onSetInitiative={room.gmSetInitiative}
       />
 
       {/* If user has 0 characters in this campaign AND is not inspecting or on Table/GM tab */}
@@ -2360,6 +2362,8 @@ export function App() {
                     onRemoveNpc={room.gmRemoveNpc}
                     onRemoveCharacter={room.gmRemoveCharacter}
                     onPruneInactiveCharacters={room.gmPruneInactiveCharacters}
+                    onSetInitiative={room.gmSetInitiative}
+                    onRollInitiativeFor={room.gmRollInitiativeFor}
                     onApplyDamage={room.gmApplyDamage}
                   />
                 )}
