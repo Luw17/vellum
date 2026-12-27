@@ -208,6 +208,11 @@ export class RoomHub {
     if (!room) return;
 
     switch (msg.type) {
+      case "ping": {
+        this.send(conn.socket, { type: "pong" });
+        return;
+      }
+
       case "sync_character": {
         const character = msg.character as unknown as BaseCharacter;
         if (!character || typeof character.id !== "string" || !character.id) {

@@ -127,128 +127,195 @@ export function useRoomSocket({
     }
 
     let cancelled = false;
-    setStatus("connecting");
-    setError(null);
+    let activeWs: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
+    let reconnectAttempt = 0;
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const params = new URLSearchParams({
-      clientId: sessionClientId,
-      name: sessionUserName,
-      role: sessionRole,
-    });
-    const wsUrl = `${protocol}//${window.location.host}/ws/rooms/${sessionCode}?${params.toString()}`;
-    const ws = new WebSocket(wsUrl);
-    socketRef.current = ws;
-
-    ws.addEventListener("open", () => {
-      if (cancelled) return;
-      setStatus("connected");
-      ws.send(JSON.stringify({ type: "sync_character", character: characterRef.current }));
-    });
-
-    ws.addEventListener("message", (event) => {
-      if (cancelled) return;
-      try {
-        const msg = JSON.parse(String(event.data)) as
-          | {
-              type: "room_snapshot";
-              room: {
-                code: string;
-                name: string;
-                characters: Record<string, BaseCharacter>;
-                npcIds?: string[];
-                classCatalog: Record<string, ClassDefinition>;
-                combat?: CombatState;
-                feed: RollFeedEntry[];
-              };
-              participants: RoomParticipant[];
-            }
-          | { type: "presence_update"; participants: RoomParticipant[] }
-          | { type: "character_updated"; character: BaseCharacter }
-          | { type: "character_removed"; characterId: string }
-          | { type: "character_hp_delta"; characterId: string; current: number; temp: number }
-          | { type: "combat_updated"; combat: CombatState }
-          | { type: "feed_event"; event: RollFeedEntry }
-          | { type: "error"; message: string };
-
-        switch (msg.type) {
-          case "room_snapshot":
-            setSession((prev) => (prev ? { ...prev, roomName: msg.room.name } : prev));
-            setParticipants(msg.participants);
-            setRoomCharacters(msg.room.characters);
-            setNpcIds(msg.room.npcIds ?? []);
-            setCombat(msg.room.combat ?? createInitialCombatState());
-            setRoomClassCatalog(msg.room.classCatalog);
-            callbacksRef.current.onFeedSnapshot(msg.room.feed);
-            break;
-          case "presence_update":
-            setParticipants(msg.participants);
-            break;
-          case "character_updated":
-            setRoomCharacters((prev) => ({ ...prev, [msg.character.id]: msg.character }));
-            if (msg.character.id.startsWith("npc-")) {
-              setNpcIds((prev) =>
-                prev.includes(msg.character.id) ? prev : [...prev, msg.character.id],
-              );
-            }
-            if (msg.character.id === characterRef.current.id) {
-              callbacksRef.current.onRemoteCharacterUpdate(msg.character);
-            }
-            break;
-          case "character_removed":
-            setRoomCharacters((prev) => {
-              const next = { ...prev };
-              delete next[msg.characterId];
-              return next;
-            });
-            setNpcIds((prev) => prev.filter((id) => id !== msg.characterId));
-            break;
-          case "combat_updated":
-            setCombat(msg.combat);
-            break;
-          case "character_hp_delta":
-            setRoomCharacters((prev) => {
-              const target = prev[msg.characterId];
-              if (!target) return prev;
-              return {
-                ...prev,
-                [msg.characterId]: {
-                  ...target,
-                  hp: { ...target.hp, current: msg.current, temp: msg.temp },
-                },
-              };
-            });
-            if (msg.characterId === characterRef.current.id) {
-              callbacksRef.current.onRemoteHpDelta(msg.characterId, msg.current, msg.temp);
-            }
-            break;
-          case "feed_event":
-            callbacksRef.current.onFeedEvent(msg.event);
-            break;
-          case "error":
-            setError(msg.message);
-            break;
-        }
-      } catch {
-        // ignore malformed packets
+    const clearTimers = () => {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
       }
-    });
+      if (pingTimer !== null) {
+        clearInterval(pingTimer);
+        pingTimer = null;
+      }
+    };
 
-    ws.addEventListener("close", () => {
+    const connect = () => {
       if (cancelled) return;
-      setStatus("disconnected");
-    });
+      clearTimers();
+      setStatus("connecting");
+      setError(null);
 
-    ws.addEventListener("error", () => {
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const params = new URLSearchParams({
+        clientId: sessionClientId,
+        name: sessionUserName,
+        role: sessionRole,
+      });
+      const wsUrl = `${protocol}//${window.location.host}/ws/rooms/${sessionCode}?${params.toString()}`;
+      const ws = new WebSocket(wsUrl);
+      activeWs = ws;
+      socketRef.current = ws;
+
+      ws.addEventListener("open", () => {
+        if (cancelled || activeWs !== ws) return;
+        reconnectAttempt = 0;
+        setStatus("connected");
+        setError(null);
+        ws.send(JSON.stringify({ type: "sync_character", character: characterRef.current }));
+
+        // Keep-alive heartbeat every 25s so reverse proxies (Traefik/Cloudflare) never drop idle sockets
+        pingTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 25_000);
+      });
+
+      ws.addEventListener("message", (event) => {
+        if (cancelled || activeWs !== ws) return;
+        try {
+          const msg = JSON.parse(String(event.data)) as
+            | {
+                type: "room_snapshot";
+                room: {
+                  code: string;
+                  name: string;
+                  characters: Record<string, BaseCharacter>;
+                  npcIds?: string[];
+                  classCatalog: Record<string, ClassDefinition>;
+                  combat?: CombatState;
+                  feed: RollFeedEntry[];
+                };
+                participants: RoomParticipant[];
+              }
+            | { type: "presence_update"; participants: RoomParticipant[] }
+            | { type: "character_updated"; character: BaseCharacter }
+            | { type: "character_removed"; characterId: string }
+            | { type: "character_hp_delta"; characterId: string; current: number; temp: number }
+            | { type: "combat_updated"; combat: CombatState }
+            | { type: "feed_event"; event: RollFeedEntry }
+            | { type: "pong" }
+            | { type: "error"; message: string };
+
+          switch (msg.type) {
+            case "pong":
+              break;
+            case "room_snapshot":
+              setSession((prev) => (prev ? { ...prev, roomName: msg.room.name } : prev));
+              setParticipants(msg.participants);
+              setRoomCharacters(msg.room.characters);
+              setNpcIds(msg.room.npcIds ?? []);
+              setCombat(msg.room.combat ?? createInitialCombatState());
+              setRoomClassCatalog(msg.room.classCatalog);
+              callbacksRef.current.onFeedSnapshot(msg.room.feed);
+              break;
+            case "presence_update":
+              setParticipants(msg.participants);
+              break;
+            case "character_updated":
+              setRoomCharacters((prev) => ({ ...prev, [msg.character.id]: msg.character }));
+              if (msg.character.id.startsWith("npc-")) {
+                setNpcIds((prev) =>
+                  prev.includes(msg.character.id) ? prev : [...prev, msg.character.id],
+                );
+              }
+              if (msg.character.id === characterRef.current.id) {
+                callbacksRef.current.onRemoteCharacterUpdate(msg.character);
+              }
+              break;
+            case "character_removed":
+              setRoomCharacters((prev) => {
+                const next = { ...prev };
+                delete next[msg.characterId];
+                return next;
+              });
+              setNpcIds((prev) => prev.filter((id) => id !== msg.characterId));
+              break;
+            case "combat_updated":
+              setCombat(msg.combat);
+              break;
+            case "character_hp_delta":
+              setRoomCharacters((prev) => {
+                const target = prev[msg.characterId];
+                if (!target) return prev;
+                return {
+                  ...prev,
+                  [msg.characterId]: {
+                    ...target,
+                    hp: { ...target.hp, current: msg.current, temp: msg.temp },
+                  },
+                };
+              });
+              if (msg.characterId === characterRef.current.id) {
+                callbacksRef.current.onRemoteHpDelta(msg.characterId, msg.current, msg.temp);
+              }
+              break;
+            case "feed_event":
+              callbacksRef.current.onFeedEvent(msg.event);
+              break;
+            case "error":
+              setError(msg.message);
+              break;
+          }
+        } catch {
+          // ignore malformed packets
+        }
+      });
+
+      ws.addEventListener("close", () => {
+        if (cancelled || activeWs !== ws) return;
+        clearTimers();
+        setStatus("connecting");
+        const delayMs = Math.min(15_000, 1000 * 2 ** Math.min(reconnectAttempt, 4));
+        reconnectAttempt += 1;
+        reconnectTimer = setTimeout(() => {
+          connect();
+        }, delayMs);
+      });
+
+      ws.addEventListener("error", () => {
+        if (cancelled || activeWs !== ws) return;
+        // Close event will trigger automatic reconnect with backoff
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      });
+    };
+
+    const handleWakeup = () => {
       if (cancelled) return;
-      setError("Falha na conexão WebSocket com a sala.");
-    });
+      if (
+        document.visibilityState === "visible" &&
+        (!activeWs ||
+          activeWs.readyState === WebSocket.CLOSED ||
+          activeWs.readyState === WebSocket.CLOSING)
+      ) {
+        reconnectAttempt = 0;
+        connect();
+      }
+    };
+
+    window.addEventListener("online", handleWakeup);
+    document.addEventListener("visibilitychange", handleWakeup);
+
+    connect();
 
     return () => {
       cancelled = true;
-      ws.close();
-      if (socketRef.current === ws) {
-        socketRef.current = null;
+      clearTimers();
+      window.removeEventListener("online", handleWakeup);
+      document.removeEventListener("visibilitychange", handleWakeup);
+      if (activeWs) {
+        activeWs.close();
+        if (socketRef.current === activeWs) {
+          socketRef.current = null;
+        }
       }
     };
   }, [sessionCode, sessionClientId, sessionRole, sessionUserName]);

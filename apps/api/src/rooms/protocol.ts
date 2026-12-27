@@ -172,6 +172,9 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("gm_prune_inactive_characters"),
   }),
   z.object({
+    type: z.literal("ping"),
+  }),
+  z.object({
     type: z.literal("gm_apply_damage"),
     characterId: z.string().min(1),
     amount: z.number().int().min(0).max(9999),
@@ -220,6 +223,9 @@ export type ServerMessage =
   | {
       type: "feed_event";
       event: RoomFeedEvent;
+    }
+  | {
+      type: "pong";
     }
   | {
       type: "error";
