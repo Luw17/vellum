@@ -280,102 +280,161 @@ export function GmPanel({
         {creatingMonster ? (
           <form
             onSubmit={(e) => void handleCreateMonster(e)}
-            className="mt-2.5 flex flex-col gap-2"
+            className="mt-3 flex flex-col gap-3 rounded-xl border border-stone-800/80 bg-stone-900/40 p-3"
           >
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <input
-                type="text"
-                value={monName}
-                onChange={(e) => setMonName(e.target.value)}
-                placeholder="Nome (ex.: Guarda Imperial, Wyvern)"
-                required
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 sm:col-span-2"
-              />
-              <input
-                type="text"
-                value={monCr}
-                onChange={(e) => setMonCr(e.target.value)}
-                placeholder="ND (opcional, ex.: 5)"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
-              />
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <label className="flex flex-col gap-1 sm:col-span-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Nome do Monstro / Inimigo *
+                </span>
+                <input
+                  type="text"
+                  value={monName}
+                  onChange={(e) => setMonName(e.target.value)}
+                  placeholder="Ex.: Guarda Imperial, Wyvern, Lobo Atroz"
+                  required
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-600"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  ND / Desafio (opcional)
+                </span>
+                <input
+                  type="text"
+                  value={monCr}
+                  onChange={(e) => setMonCr(e.target.value)}
+                  placeholder="Ex.: 1/2, 5, 10"
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-600"
+                />
+              </label>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="number"
-                min={1}
-                value={monHp}
-                onChange={(e) => setMonHp(e.target.value)}
-                placeholder="HP Máx"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-rose-300"
-              />
-              <input
-                type="number"
-                min={1}
-                value={monAc}
-                onChange={(e) => setMonAc(e.target.value)}
-                placeholder="CA"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-sky-300"
-              />
-              <input
-                type="number"
-                value={monInit}
-                onChange={(e) => setMonInit(e.target.value)}
-                placeholder="Bônus Inic."
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-amber-300"
-              />
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300/90">
+                  HP Máximo (Vida) *
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  value={monHp}
+                  onChange={(e) => setMonHp(e.target.value)}
+                  placeholder="Ex.: 45"
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-rose-300"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300/90">
+                  CA (Armadura) *
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  value={monAc}
+                  onChange={(e) => setMonAc(e.target.value)}
+                  placeholder="Ex.: 15"
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-sky-300"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
+                  Bônus de Iniciativa
+                </span>
+                <input
+                  type="number"
+                  value={monInit}
+                  onChange={(e) => setMonInit(e.target.value)}
+                  placeholder="Ex.: +2"
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 font-mono text-xs text-amber-300"
+                />
+              </label>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <input
-                type="text"
-                value={monAtkName}
-                onChange={(e) => setMonAtkName(e.target.value)}
-                placeholder="Ataque (ex.: Mordida)"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-100"
-              />
-              <input
-                type="number"
-                value={monAtkBonus}
-                onChange={(e) => setMonAtkBonus(e.target.value)}
-                placeholder="Atq (+5)"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-stone-100"
-              />
-              <input
-                type="text"
-                value={monAtkDmg}
-                onChange={(e) => setMonAtkDmg(e.target.value)}
-                placeholder="Dano (2d6+4)"
-                className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-stone-100"
-              />
-              <select
-                value={monAtkType}
-                onChange={(e) => setMonAtkType(e.target.value)}
-                className="rounded-lg border border-stone-800 bg-stone-900 px-1.5 py-1.5 text-xs text-stone-200"
-              >
-                {DND5E_BASE_RULESET.damageTypes.map((dt) => (
-                  <option key={dt} value={dt}>
-                    {dt}
-                  </option>
-                ))}
-              </select>
+            <div className="rounded-lg border border-stone-800/80 bg-stone-950/60 p-2.5">
+              <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                Ataque Principal (rolável em 1 toque no combate)
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold text-stone-400">Nome do Ataque</span>
+                  <input
+                    type="text"
+                    value={monAtkName}
+                    onChange={(e) => setMonAtkName(e.target.value)}
+                    placeholder="Ex.: Mordida, Garra"
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-600"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold text-stone-400">
+                    Bônus de Acerto (+Atq)
+                  </span>
+                  <input
+                    type="number"
+                    value={monAtkBonus}
+                    onChange={(e) => setMonAtkBonus(e.target.value)}
+                    placeholder="Ex.: 5 (1d20+5)"
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold text-stone-400">Fórmula de Dano</span>
+                  <input
+                    type="text"
+                    value={monAtkDmg}
+                    onChange={(e) => setMonAtkDmg(e.target.value)}
+                    placeholder="Ex.: 1d8 + 3"
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-600"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold text-stone-400">Tipo de Dano</span>
+                  <select
+                    value={monAtkType}
+                    onChange={(e) => setMonAtkType(e.target.value)}
+                    className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                  >
+                    {DND5E_BASE_RULESET.damageTypes.map((dt) => (
+                      <option key={dt} value={dt}>
+                        {dt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
-            <input
-              type="text"
-              value={monResist}
-              onChange={(e) => setMonResist(e.target.value)}
-              placeholder="Resistências (opcional, vírgula: fire, slashing)"
-              className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
-            />
-            <input
-              type="text"
-              value={monNotes}
-              onChange={(e) => setMonNotes(e.target.value)}
-              placeholder="Notas rápidas / habilidades especiais (opcional)"
-              className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
-            />
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Resistências a Dano (opcional)
+                </span>
+                <input
+                  type="text"
+                  value={monResist}
+                  onChange={(e) => setMonResist(e.target.value)}
+                  placeholder="Separadas por vírgula: fire, slashing"
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-600"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Notas / Habilidades Especiais (opcional)
+                </span>
+                <input
+                  type="text"
+                  value={monNotes}
+                  onChange={(e) => setMonNotes(e.target.value)}
+                  placeholder="Ex.: Ataque múltiplo 2×, aura de medo CD 14"
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-600"
+                />
+              </label>
+            </div>
+
             <button
               type="submit"
               disabled={savingMon}
-              className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+              className="rounded-lg bg-amber-500 py-2 text-xs font-bold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
             >
               {savingMon ? "Salvando..." : "Salvar na DB & Adicionar à Sala"}
             </button>
