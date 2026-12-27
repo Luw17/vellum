@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   type ActionDefinition,
   type BaseCharacter,
+  type CatalogSpell,
   type ClassDefinition,
   DND5E_BASE_RULESET,
+  type RaceDefinition,
+  applyRaceToCharacter,
   computeEffectiveCharacter,
   createSeededRng,
   resolveClassDice,
@@ -208,5 +211,181 @@ describe("Core Mechanics: requiredSubclassId, roll:critThreshold, maximizeDice &
     expect(highestPb.variables.level).toBe(20);
     expect(highestPb.variables.maxClassLevel).toBe(5);
     expect(highestPb.proficiencyBonus).toBe(3);
+  });
+
+  it("handles effects with omitted modifiers or defenses safely without throwing", () => {
+    const defensesOnlyChar: BaseCharacter = {
+      ...makeChar("capuz_vermelho", 3),
+      activeEffects: [
+        {
+          id: "eff-def-only",
+          name: "Resistência a Fogo",
+          source: "race:tiefling",
+          enabled: true,
+          duration: { type: "permanent" },
+          defenses: [{ damageType: "fire", kind: "resistance" }],
+        } as unknown as BaseCharacter["activeEffects"][number],
+      ],
+    };
+    const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, defensesOnlyChar);
+    expect(effective.defenses.fire?.resistance).toBe(true);
+  });
+
+  it("syncs situational feature.effect (enabled: false) into activeEffects instead of forcing it active", () => {
+    const rogueClass: ClassDefinition = {
+      id: "rogue-test",
+      name: "Ladino",
+      hitDie: 8,
+      savingThrowProficiencies: ["dex", "int"],
+      features: [
+        {
+          id: "sneak-attack",
+          name: "Ataque Furtivo",
+          minLevel: 1,
+          effect: {
+            id: "eff-sneak-attack",
+            name: "Ataque Furtivo (+3d6)",
+            source: "class:rogue-test",
+            enabled: false,
+            duration: { type: "permanent" },
+            modifiers: [
+              { target: "roll:damage", phase: "flat", formula: "3d6", damageType: "piercing" },
+            ],
+          },
+        },
+      ],
+    };
+
+    const baseRogue: BaseCharacter = {
+      ...makeChar("none", 5),
+      classes: [{ classId: "rogue-test", level: 5 }],
+      activeEffects: [],
+    };
+    const catalog = { "rogue-test": rogueClass };
+    const synced = syncCharacterWithClasses(baseRogue, catalog);
+
+    const syncedEff = synced.activeEffects.find((e) => e.id === "eff-sneak-attack");
+    expect(syncedEff).toBeDefined();
+    expect(syncedEff?.enabled).toBe(false);
+
+    const action = synced.actions[0];
+    expect(action).toBeDefined();
+    if (!action) return;
+
+    // Must NOT apply damage while disabled
+    const dmgOff = rollActionDamage(DND5E_BASE_RULESET, synced, action, {
+      rng: createSeededRng(7),
+      classCatalog: catalog,
+    });
+    expect(dmgOff.steps.some((b) => b.label.includes("Ataque Furtivo"))).toBe(false);
+
+    // Once toggled ON by the user in activeEffects, it applies!
+    const toggledOn: BaseCharacter = {
+      ...synced,
+      activeEffects: synced.activeEffects.map((e) =>
+        e.id === "eff-sneak-attack" ? { ...e, enabled: true } : e,
+      ),
+    };
+    const dmgOn = rollActionDamage(DND5E_BASE_RULESET, toggledOn, action, {
+      rng: createSeededRng(7),
+      classCatalog: catalog,
+    });
+    expect(dmgOn.steps.some((b) => b.label.includes("Ataque Furtivo"))).toBe(true);
+  });
+
+  it("applies race choices, grantedSpellIds, grantedResource, and situational trait effects", () => {
+    const mockSpells: CatalogSpell[] = [
+      {
+        id: "spell-thaumaturgy",
+        name: "Taumaturgia",
+        level: 0,
+        school: "transmutation",
+        castingTime: "1 ação",
+        range: "9m",
+        components: "V",
+        duration: "1 minuto",
+        tags: ["magia"],
+        isSystem: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        id: "spell-misty-step",
+        name: "Passo Nebuloso",
+        level: 2,
+        school: "conjuration",
+        castingTime: "1 ação bônus",
+        range: "Pessoal",
+        components: "V",
+        duration: "Instantânea",
+        tags: ["magia"],
+        isSystem: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+
+    const bloodfiendRace: RaceDefinition = {
+      id: "bloodfiend-test",
+      name: "Bloodfiend",
+      size: "medium",
+      baseSpeed: 9,
+      abilityBonuses: { cha: 2 },
+      choices: {
+        abilityIncrease: { options: ["str", "dex", "con", "int", "wis"], amount: 1, count: 2 },
+        spellPicks: [{ label: "Magia Inata", level: 2, count: 1 }],
+      },
+      languages: ["Comum", "Abissal"],
+      tags: ["bloodfiend", "homebrew"],
+      grantedSpellIds: ["spell-thaumaturgy"],
+      traits: [
+        {
+          id: "blood-feast",
+          name: "Banquete de Sangue",
+          grantedResource: {
+            id: "res-banquete",
+            name: "Banquete de Sangue",
+            maxFormula: "@pb",
+            resetOn: "long_rest",
+          },
+          effect: {
+            id: "eff-blood-frenzy",
+            name: "Frenesi Sanguíneo (+1d6)",
+            source: "race:bloodfiend-test",
+            enabled: false,
+            duration: { type: "permanent" },
+            modifiers: [
+              { target: "roll:damage", phase: "flat", formula: "1d6", damageType: "necrotic" },
+            ],
+          },
+        },
+      ],
+    };
+
+    const applied = applyRaceToCharacter(makeChar("capuz_vermelho", 3), bloodfiendRace, {
+      catalogSpells: mockSpells,
+      selectedAbilities: ["dex", "con"],
+      selectedSpellIds: ["spell-misty-step"],
+    });
+
+    // Granted spells (both fixed + chosen) entered with alwaysPrepared: true
+    expect(
+      applied.spells?.some((s) => s.catalogSpellId === "spell-thaumaturgy" && s.alwaysPrepared),
+    ).toBe(true);
+    expect(
+      applied.spells?.some((s) => s.catalogSpellId === "spell-misty-step" && s.alwaysPrepared),
+    ).toBe(true);
+
+    // Granted resource entered automatically
+    expect(applied.resources.some((r) => r.id === "res-banquete")).toBe(true);
+
+    // Situational trait effect synced to activeEffects as disabled
+    const frenzy = applied.activeEffects.find((e) => e.id === "eff-blood-frenzy");
+    expect(frenzy).toBeDefined();
+    expect(frenzy?.enabled).toBe(false);
+
+    // Combined ability bonuses (+2 CHA fixed, +1 DEX, +1 CON chosen)
+    const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, applied);
+    expect(effective.attributes.cha?.score).toBe(12);
+    expect(effective.attributes.dex?.score).toBe(15);
+    expect(effective.attributes.con?.score).toBe(17);
   });
 });

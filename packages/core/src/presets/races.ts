@@ -1,12 +1,15 @@
 import type {
   BaseCharacter,
   CatalogRace,
+  CatalogSpell,
   Effect,
   Modifier,
   RaceDefinition,
+  RaceGrantedResource,
   RaceTraitDefinition,
 } from "../types.js";
 import { createEmptyProficiencies } from "./proficiencies.js";
+import { catalogSpellToCharacterSpell } from "./spells.js";
 
 const SYSTEM_DATE = "2026-01-01T00:00:00.000Z";
 
@@ -46,13 +49,27 @@ export function buildRaceAbilityBonusTrait(
   };
 }
 
+export interface ApplyRaceOptions {
+  catalogSpells?: CatalogSpell[];
+  /** Selected attribute IDs when race.choices.abilityIncrease is defined (e.g. ["dex", "wis"]) */
+  selectedAbilities?: string[];
+  /** Selected catalog spell IDs when race.choices.spellPicks is defined */
+  selectedSpellIds?: string[];
+}
+
 /**
  * Applies a RaceDefinition cleanly to a BaseCharacter:
  * - Sets raceId, raceName, size, baseSpeed
- * - Replaces raceTraits with the new race's traits (+ ability bonus trait)
+ * - Replaces raceTraits with the new race's traits (+ ability bonus trait including choices)
  * - Merges languages, senses, armor/weapon/skill proficiencies without erasing user custom ones
+ * - Grants spells (`grantedSpellIds` + `selectedSpellIds`) and resources (`grantedResource` on race/traits)
+ * - Syncs situational trait effects (`enabled: false`) into `activeEffects` as toggleable checkboxes
  */
-export function applyRaceToCharacter(base: BaseCharacter, race: RaceDefinition): BaseCharacter {
+export function applyRaceToCharacter(
+  base: BaseCharacter,
+  race: RaceDefinition,
+  options: ApplyRaceOptions = {},
+): BaseCharacter {
   const currentProfs = base.proficiencies ?? createEmptyProficiencies();
 
   const mergedArmors = Array.from(
@@ -73,15 +90,97 @@ export function applyRaceToCharacter(base: BaseCharacter, race: RaceDefinition):
     }
   }
 
-  const asiTrait = buildRaceAbilityBonusTrait(race);
+  // Merge innate abilityBonuses with any chosen abilityIncrease picks
+  const mergedAbilityBonuses: Record<string, number> = { ...(race.abilityBonuses ?? {}) };
+  if (race.choices?.abilityIncrease && options.selectedAbilities?.length) {
+    const maxPicks = race.choices.abilityIncrease.count ?? 1;
+    const allowed = new Set(race.choices.abilityIncrease.options);
+    const picks = Array.from(new Set(options.selectedAbilities))
+      .filter((attr) => allowed.has(attr))
+      .slice(0, maxPicks);
+    for (const attr of picks) {
+      mergedAbilityBonuses[attr] =
+        (mergedAbilityBonuses[attr] ?? 0) + race.choices.abilityIncrease.amount;
+    }
+  }
+
+  const asiTrait = buildRaceAbilityBonusTrait({
+    id: race.id,
+    name: race.name,
+    abilityBonuses: mergedAbilityBonuses,
+  });
+
+  const nextActiveEffects = [...(base.activeEffects ?? [])];
   const clonedTraits: RaceTraitDefinition[] = [
     ...(asiTrait ? [asiTrait] : []),
-    ...race.traits.map((t) => ({
-      ...t,
-      enabled: t.enabled ?? true,
-      effect: t.effect ? (JSON.parse(JSON.stringify(t.effect)) as Effect) : undefined,
-    })),
+    ...race.traits.map((t) => {
+      const clonedEffect = t.effect
+        ? ({
+            ...(JSON.parse(JSON.stringify(t.effect)) as Effect),
+            modifiers: t.effect.modifiers ?? [],
+            defenses: t.effect.defenses ?? [],
+          } as Effect)
+        : undefined;
+
+      // Situational trait effect (enabled === false) becomes a toggleable effect in activeEffects
+      if (clonedEffect && clonedEffect.enabled === false) {
+        if (!nextActiveEffects.some((e) => e.id === clonedEffect.id)) {
+          nextActiveEffects.push(clonedEffect);
+        }
+      }
+
+      return {
+        ...t,
+        enabled: t.enabled ?? true,
+        effect: clonedEffect,
+      };
+    }),
   ];
+
+  // Collect granted resources (race-level + trait-level)
+  const nextResources = [...base.resources];
+  const grantedResources: RaceGrantedResource[] = [
+    ...(race.grantedResource ? [race.grantedResource] : []),
+    ...race.traits
+      .map((t) => t.grantedResource)
+      .filter((r): r is RaceGrantedResource => Boolean(r)),
+  ];
+  for (const res of grantedResources) {
+    if (!nextResources.some((r) => r.id === res.id)) {
+      const initCount = Number.parseInt(res.maxFormula, 10) || 1;
+      nextResources.push({
+        id: res.id,
+        name: res.name,
+        current: Math.max(1, initCount),
+        maxFormula: res.maxFormula,
+        resetOn: res.resetOn,
+        description: res.description,
+      });
+    }
+  }
+
+  // Collect granted spells (race-level + trait-level + chosen spellPicks)
+  const allGrantedSpellIds = Array.from(
+    new Set([
+      ...(race.grantedSpellIds ?? []),
+      ...race.traits.flatMap((t) => t.grantedSpellIds ?? []),
+      ...(options.selectedSpellIds ?? []),
+    ]),
+  );
+  const nextSpells = [...(base.spells ?? [])];
+  if (allGrantedSpellIds.length > 0 && options.catalogSpells && options.catalogSpells.length > 0) {
+    for (const spId of allGrantedSpellIds) {
+      if (nextSpells.some((s) => s.id === spId)) continue;
+      const found = options.catalogSpells.find((s) => s.id === spId);
+      if (found) {
+        nextSpells.push({
+          ...catalogSpellToCharacterSpell(found),
+          prepared: true,
+          alwaysPrepared: true,
+        });
+      }
+    }
+  }
 
   return {
     ...base,
@@ -91,6 +190,9 @@ export function applyRaceToCharacter(base: BaseCharacter, race: RaceDefinition):
     baseSpeed: race.baseSpeed,
     skills: nextSkills,
     raceTraits: clonedTraits,
+    resources: nextResources,
+    spells: nextSpells,
+    activeEffects: nextActiveEffects,
     proficiencies: {
       ...currentProfs,
       armors: mergedArmors,

@@ -1,4 +1,11 @@
-import type { ArmorType, CatalogRace, RaceSize, RaceTraitDefinition } from "@vellum/core";
+import type {
+  ArmorType,
+  CatalogRace,
+  RaceChoiceSpec,
+  RaceGrantedResource,
+  RaceSize,
+  RaceTraitDefinition,
+} from "@vellum/core";
 import { useCallback, useEffect, useState } from "react";
 
 export interface CreateCustomRacePayload {
@@ -6,12 +13,14 @@ export interface CreateCustomRacePayload {
   size: RaceSize;
   baseSpeed: number;
   abilityBonuses?: Record<string, number>;
+  choices?: RaceChoiceSpec;
   languages: string[];
   senses?: string[];
   armorProficiencies?: ArmorType[];
   weaponProficiencies?: string[];
   skillProficiencies?: string[];
   grantedSpellIds?: string[];
+  grantedResource?: RaceGrantedResource;
   traits: RaceTraitDefinition[];
   tags?: string[];
   description?: string;

@@ -32,7 +32,7 @@ export function resolveCriticalThreshold(
   const base = Math.max(2, Math.min(20, Math.floor(baseThreshold || 20)));
   if (!effects || effects.length === 0) return base;
   const hasCritMod = effects.some(
-    (e) => e.enabled && e.modifiers.some((m) => m.target === "roll:critThreshold"),
+    (e) => e.enabled && (e.modifiers ?? []).some((m) => m.target === "roll:critThreshold"),
   );
   if (!hasCritMod) return base;
 

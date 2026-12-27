@@ -785,6 +785,7 @@ export function syncCharacterWithClasses(
   const weapons = new Set(currentProfs.weapons);
   const nextSaves = { ...base.savingThrows };
   const nextResources: ResourceState[] = [...base.resources];
+  const nextActiveEffects = [...(base.activeEffects ?? [])];
 
   base.classes.forEach((entry, idx) => {
     const def = classCatalog[entry.classId];
@@ -815,6 +816,23 @@ export function syncCharacterWithClasses(
           maxFormula: res.maxFormula,
           resetOn: res.resetOn,
         });
+      }
+    }
+
+    // Sync situational class/subclass feature effects (enabled === false) into activeEffects as toggles
+    for (const feat of def.features ?? []) {
+      if (entry.level < feat.minLevel) continue;
+      const reqSub = feat.requiredSubclassId ?? feat.subclassId;
+      if (reqSub && reqSub !== entry.subclassId) continue;
+      if (feat.effect && feat.effect.enabled === false) {
+        if (!nextActiveEffects.some((e) => e.id === feat.effect?.id)) {
+          nextActiveEffects.push({
+            ...JSON.parse(JSON.stringify(feat.effect)),
+            enabled: false,
+            modifiers: feat.effect.modifiers ?? [],
+            defenses: feat.effect.defenses ?? [],
+          });
+        }
       }
     }
   });
@@ -863,6 +881,7 @@ export function syncCharacterWithClasses(
     ...base,
     savingThrows: nextSaves,
     resources: nextResources,
+    activeEffects: nextActiveEffects,
     spellcasting: nextSpellcasting,
     proficiencies: {
       ...currentProfs,

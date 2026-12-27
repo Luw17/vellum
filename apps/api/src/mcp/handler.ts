@@ -380,7 +380,8 @@ const MCP_TOOLS = [
   },
   {
     name: "create_catalog_race",
-    description: "Cria uma nova raça/espécie homebrew na Database Geral.",
+    description:
+      "Cria uma nova raça/espécie homebrew na Database Geral (com suporte a choices, grantedSpellIds, grantedResource e traits com effect/grantedSpellIds/grantedResource).",
     inputSchema: {
       type: "object",
       properties: {
@@ -388,9 +389,29 @@ const MCP_TOOLS = [
         size: { type: "string" },
         baseSpeed: { type: "number" },
         abilityBonuses: { type: "object" },
+        choices: {
+          type: "object",
+          description:
+            "Escolhas opcionais ao aplicar a raça: { abilityIncrease?: { options, amount, count? }, spellPicks?: [{ label, level, schools?, count }] }",
+        },
         languages: { type: "array", items: { type: "string" } },
         senses: { type: "array", items: { type: "string" } },
-        traits: { type: "array", items: { type: "object" } },
+        armorProficiencies: { type: "array", items: { type: "string" } },
+        weaponProficiencies: { type: "array", items: { type: "string" } },
+        skillProficiencies: { type: "array", items: { type: "string" } },
+        grantedSpellIds: { type: "array", items: { type: "string" } },
+        grantedResource: {
+          type: "object",
+          description:
+            "Recurso racial concedido automaticamente: { id, name, maxFormula, resetOn }",
+        },
+        traits: {
+          type: "array",
+          items: { type: "object" },
+          description:
+            "Traços raciais (aceita effect com enabled: false para checkbox situacional, grantedSpellIds e grantedResource).",
+        },
+        tags: { type: "array", items: { type: "string" } },
         description: { type: "string" },
       },
       required: ["name"],
@@ -398,10 +419,26 @@ const MCP_TOOLS = [
   },
   {
     name: "set_character_race",
-    description: "Aplica uma raça da Database Geral em uma ficha.",
+    description:
+      "Aplica uma raça da Database Geral em uma ficha (concede magias inatas, recursos raciais, efeitos situacionais e aplica escolhas de atributos/magias).",
     inputSchema: {
       type: "object",
-      properties: { characterId: { type: "string" }, catalogRaceId: { type: "string" } },
+      properties: {
+        characterId: { type: "string" },
+        catalogRaceId: { type: "string" },
+        selectedAbilities: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Atributos escolhidos quando a raça possui choices.abilityIncrease (ex.: ['dex', 'wis']).",
+        },
+        selectedSpellIds: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "IDs de magias do catálogo escolhidas quando a raça possui choices.spellPicks.",
+        },
+      },
       required: ["characterId", "catalogRaceId"],
     },
   },
@@ -1479,9 +1516,24 @@ export function handleMcpRequest(
           size: (args.size as never) ?? "medium",
           baseSpeed: typeof args.baseSpeed === "number" ? args.baseSpeed : 9,
           abilityBonuses: args.abilityBonuses as never,
+          choices: args.choices as never,
           languages: Array.isArray(args.languages) ? (args.languages as string[]) : ["Comum"],
           senses: Array.isArray(args.senses) ? (args.senses as string[]) : undefined,
+          armorProficiencies: Array.isArray(args.armorProficiencies)
+            ? (args.armorProficiencies as never)
+            : undefined,
+          weaponProficiencies: Array.isArray(args.weaponProficiencies)
+            ? (args.weaponProficiencies as string[])
+            : undefined,
+          skillProficiencies: Array.isArray(args.skillProficiencies)
+            ? (args.skillProficiencies as string[])
+            : undefined,
+          grantedSpellIds: Array.isArray(args.grantedSpellIds)
+            ? (args.grantedSpellIds as string[])
+            : undefined,
+          grantedResource: args.grantedResource as never,
           traits: Array.isArray(args.traits) ? (args.traits as never) : [],
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
           description: typeof args.description === "string" ? args.description : undefined,
         });
         return { jsonrpc: "2.0", id, result: toolResult({ race }) };
@@ -1504,7 +1556,15 @@ export function handleMcpRequest(
             result: toolResult({ error: "Ficha ou raça não encontrada." }, true),
           };
         }
-        const updated = applyRaceToCharacter(existing, catalogRace);
+        const updated = applyRaceToCharacter(existing, catalogRace, {
+          catalogSpells: spellsDb?.list(),
+          selectedAbilities: Array.isArray(args.selectedAbilities)
+            ? (args.selectedAbilities as string[])
+            : undefined,
+          selectedSpellIds: Array.isArray(args.selectedSpellIds)
+            ? (args.selectedSpellIds as string[])
+            : undefined,
+        });
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ character: updated }) };
       }

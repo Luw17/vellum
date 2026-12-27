@@ -17,7 +17,10 @@ interface RacesPanelProps {
   catalogRaces: CatalogRace[];
   catalogSpells: CatalogSpell[];
   currentUsername?: string;
-  onSelectRace: (race: CatalogRace) => string | null;
+  onSelectRace: (
+    race: CatalogRace,
+    choices?: { selectedAbilities?: string[]; selectedSpellIds?: string[] },
+  ) => string | null;
   onToggleRaceTrait: (traitId: string) => void;
   onCreateCatalogRace: (payload: CreateCustomRacePayload) => Promise<CatalogRace>;
   onDeleteCatalogRace: (raceId: string) => Promise<void>;
@@ -70,6 +73,11 @@ export function RacesPanel({
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Race choices modal state (when race.choices is defined)
+  const [pendingChoiceRace, setPendingChoiceRace] = useState<CatalogRace | null>(null);
+  const [pickedAbilities, setPickedAbilities] = useState<string[]>([]);
+  const [pickedSpells, setPickedSpells] = useState<string[]>([]);
+
   const showNotice = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice((curr) => (curr === msg ? null : curr)), 4500);
@@ -86,8 +94,40 @@ export function RacesPanel({
   });
 
   const handleApplyRace = (race: CatalogRace) => {
+    const hasChoices =
+      Boolean(race.choices?.abilityIncrease) || (race.choices?.spellPicks?.length ?? 0) > 0;
+    if (hasChoices) {
+      const abiChoice = race.choices?.abilityIncrease;
+      const defaultAbilities = abiChoice ? abiChoice.options.slice(0, abiChoice.count ?? 1) : [];
+      const totalSpellSlots = (race.choices?.spellPicks ?? []).reduce((sum, p) => sum + p.count, 0);
+      setPickedAbilities(defaultAbilities);
+      setPickedSpells(Array.from({ length: totalSpellSlots }, () => ""));
+      setPendingChoiceRace(race);
+      return;
+    }
     const summary = onSelectRace(race);
     showNotice(summary ?? `Raça alterada para "${race.name}".`);
+  };
+
+  const handleConfirmRaceChoices = () => {
+    if (!pendingChoiceRace) return;
+    const summary = onSelectRace(pendingChoiceRace, {
+      selectedAbilities: pickedAbilities.length > 0 ? pickedAbilities : undefined,
+      selectedSpellIds: pickedSpells.filter(Boolean),
+    });
+    showNotice(summary ?? `Raça alterada para "${pendingChoiceRace.name}".`);
+    setPendingChoiceRace(null);
+  };
+
+  const togglePickedAbility = (attrId: string, maxCount: number) => {
+    setPickedAbilities((prev) => {
+      if (prev.includes(attrId)) {
+        return prev.filter((a) => a !== attrId);
+      }
+      if (maxCount <= 1) return [attrId];
+      if (prev.length >= maxCount) return [...prev.slice(1), attrId];
+      return [...prev, attrId];
+    });
   };
 
   const handleCreateCustomRace = async (e: React.FormEvent) => {
@@ -342,6 +382,18 @@ export function RacesPanel({
                               {asiSummary}
                             </span>
                           )}
+                          {race.choices?.abilityIncrease && (
+                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+                              +{race.choices.abilityIncrease.amount} ×
+                              {race.choices.abilityIncrease.count ?? 1} escolha
+                            </span>
+                          )}
+                          {(race.grantedResource ||
+                            race.traits.some((t) => Boolean(t.grantedResource))) && (
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                              Recurso
+                            </span>
+                          )}
                           <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300">
                             {SIZE_LABEL[race.size]} • {race.baseSpeed}m
                           </span>
@@ -566,6 +618,136 @@ export function RacesPanel({
           )}
         </div>
       </div>
+
+      {/* Modal de Escolhas Raciais (choices.abilityIncrease / choices.spellPicks) */}
+      {pendingChoiceRace && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setPendingChoiceRace(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setPendingChoiceRace(null);
+          }}
+        >
+          <div
+            className="flex w-full max-w-md flex-col gap-4 rounded-2xl border border-stone-700 bg-stone-950 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display text-base font-bold text-amber-300">
+                  Configurar {pendingChoiceRace.name}
+                </h3>
+                <p className="mt-0.5 text-xs text-stone-400">
+                  Escolha os bônus opcionais desta espécie antes de aplicar à ficha.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingChoiceRace(null)}
+                className="rounded-lg px-2 py-1 text-sm text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+              >
+                ×
+              </button>
+            </div>
+
+            {pendingChoiceRace.choices?.abilityIncrease && (
+              <div className="flex flex-col gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-stone-300">
+                  Escolha {pendingChoiceRace.choices.abilityIncrease.count ?? 1} atributo(s) (+
+                  {pendingChoiceRace.choices.abilityIncrease.amount} cada)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pendingChoiceRace.choices.abilityIncrease.options.map((attrId) => {
+                    const attrDef = ruleset.attributes.find((a) => a.id === attrId);
+                    const active = pickedAbilities.includes(attrId);
+                    const maxCount = pendingChoiceRace.choices?.abilityIncrease?.count ?? 1;
+                    return (
+                      <button
+                        key={attrId}
+                        type="button"
+                        onClick={() => togglePickedAbility(attrId, maxCount)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                          active
+                            ? "bg-amber-500 text-stone-950"
+                            : "border border-stone-700 bg-stone-900 text-stone-300 hover:border-stone-500"
+                        }`}
+                      >
+                        {attrDef?.shortName ?? attrId.toUpperCase()}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {pendingChoiceRace.choices?.spellPicks &&
+              pendingChoiceRace.choices.spellPicks.length > 0 && (
+                <div className="flex flex-col gap-2.5">
+                  {(() => {
+                    let slotCursor = 0;
+                    return pendingChoiceRace.choices.spellPicks.map((pick, pIdx) => {
+                      const eligible = catalogSpells.filter(
+                        (sp) =>
+                          sp.level <= pick.level &&
+                          (!pick.schools ||
+                            pick.schools.length === 0 ||
+                            pick.schools.includes(sp.school)),
+                      );
+                      const slots = Array.from({ length: pick.count }, () => slotCursor++);
+                      return (
+                        <div key={`${pick.label}-${pIdx}`} className="flex flex-col gap-1.5">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-stone-300">
+                            {pick.label}
+                          </div>
+                          {slots.map((slotIndex) => (
+                            <select
+                              key={slotIndex}
+                              value={pickedSpells[slotIndex] ?? ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPickedSpells((prev) => {
+                                  const next = [...prev];
+                                  next[slotIndex] = val;
+                                  return next;
+                                });
+                              }}
+                              className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100"
+                            >
+                              <option value="">Selecionar magia...</option>
+                              {eligible.map((sp) => (
+                                <option key={sp.id} value={sp.id}>
+                                  {sp.name} ({sp.level === 0 ? "Truque" : `Nv ${sp.level}`})
+                                </option>
+                              ))}
+                            </select>
+                          ))}
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+              )}
+
+            <div className="flex justify-end gap-2 border-t border-stone-800 pt-3">
+              <button
+                type="button"
+                onClick={() => setPendingChoiceRace(null)}
+                className="rounded-xl border border-stone-700 px-3.5 py-2 text-xs font-semibold text-stone-300 hover:bg-stone-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRaceChoices}
+                className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-stone-950 hover:bg-amber-400"
+              >
+                Aplicar Raça
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

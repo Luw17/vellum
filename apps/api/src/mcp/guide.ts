@@ -220,10 +220,15 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 }
 \`\`\`
 
-### 4.3 Checkboxes modulares de combate (\`add_effect\` e \`feats\`)
+### 4.3 Checkboxes modulares de combate (\`add_effect\`, \`feats\`, \`classes\` e \`races\`)
 Qualquer efeito em \`character.activeEffects\` (ou talento em \`character.feats\`) que possua modificadores em \`roll:attack\` ou \`roll:damage\` aparece automaticamente como **checkbox clicável na aba Combate**, atualizando a prévia dos botões de Ataque e Dano em tempo real e separando o dano extra no breakdown!
-- Deixe \`"enabled": false\` para buffs opcionais que o jogador liga/desliga por turno (ex.: **Ataque Furtivo**, **Sharpshooter**, **Thunder Monger**, **Arma Alquímica**).
-- **IMPORTANTE:** NÃO embuta esses bônus fixos dentro da \`damageFormula\` da arma — cadastre-os como \`activeEffects\` opcionais com \`damageType\` explícito!
+- **Efeitos situacionais vindos de Classe/Raça (\`enabled: false\`):** ao cadastrar uma \`feature.effect\` em uma classe (ex.: Ataque Furtivo, Executar, Fúria, Thunder Monger) ou \`trait.effect\` em uma raça com \`"enabled": false\`, o motor sincroniza automaticamente esse efeito para \`character.activeEffects\` desligado — aparecendo como checkbox pronta na aba Combate/Buffs sem precisar cadastrar manualmente em cada ficha!
+- **Defaults seguros:** \`modifiers\` e \`defenses\` em qualquer \`Effect\` são opcionais (pode enviar só \`defenses\` sem \`modifiers: []\` ou vice-versa).
+- **IMPORTANTE:** NÃO embuta esses bônus situacionais dentro da \`damageFormula\` da arma — cadastre-os como \`effect\` opcional (\`"enabled": false\`) com \`damageType\` explícito!
+
+### 4.3.1 Raças com \`choices\`, \`grantedSpellIds\` e \`grantedResource\`
+- \`create_catalog_race\` aceita \`choices: { abilityIncrease?: { options, amount, count? }, spellPicks?: [...] }\`, \`grantedSpellIds\`, \`grantedResource: { id, name, maxFormula, resetOn }\`, e também \`grantedSpellIds\` / \`grantedResource\` dentro de cada \`trait\`.
+- Ao aplicar via \`set_character_race\`, passe \`selectedAbilities\` (ex.: \`["dex", "wis"]\`) e/ou \`selectedSpellIds\` para resolver as escolhas automaticamente — magias inatas entram com \`alwaysPrepared: true\` e recursos raciais entram em \`character.resources\`.
 
 \`\`\`json
 {

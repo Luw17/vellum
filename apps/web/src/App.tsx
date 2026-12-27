@@ -841,29 +841,38 @@ export function App() {
   };
 
   // Race handlers
-  const handleSelectRace = (race: CatalogRace): string | null => {
-    const addedSpells: string[] = [];
-    updateCharacterAndSync((prev) => {
-      let next = applyRaceToCharacter(prev, race);
-      if (race.grantedSpellIds && race.grantedSpellIds.length > 0) {
-        let nextSpells = next.spells ?? [];
-        const nextSpellcasting = next.spellcasting ?? { ability: "cha", slots: [] };
-        for (const spellId of race.grantedSpellIds) {
-          if (nextSpells.some((s) => s.catalogSpellId === spellId)) continue;
-          const match = spellCatalog.spells.find((s) => s.id === spellId);
-          if (match) {
-            const charSpell = catalogSpellToCharacterSpell(match, { prepared: true });
-            charSpell.alwaysPrepared = true;
-            nextSpells = [charSpell, ...nextSpells];
-            addedSpells.push(match.name);
-          }
-        }
-        next = { ...next, spells: nextSpells, spellcasting: nextSpellcasting };
-      }
-      return next;
+  const handleSelectRace = (
+    race: CatalogRace,
+    choices?: { selectedAbilities?: string[]; selectedSpellIds?: string[] },
+  ): string | null => {
+    const prevSpellIds = new Set((character.spells ?? []).map((s) => s.catalogSpellId));
+    const prevResIds = new Set((character.resources ?? []).map((r) => r.id));
+
+    const preview = applyRaceToCharacter(character, race, {
+      catalogSpells: spellCatalog.spells,
+      selectedAbilities: choices?.selectedAbilities,
+      selectedSpellIds: choices?.selectedSpellIds,
     });
-    return addedSpells.length > 0
-      ? `Raça "${race.name}" aplicada (magias inatas: ${addedSpells.join(", ")}).`
+    const addedSpells = (preview.spells ?? [])
+      .filter((s) => s.catalogSpellId && !prevSpellIds.has(s.catalogSpellId))
+      .map((s) => s.name);
+    const addedResources = (preview.resources ?? [])
+      .filter((r) => !prevResIds.has(r.id))
+      .map((r) => r.name);
+
+    updateCharacterAndSync((prev) =>
+      applyRaceToCharacter(prev, race, {
+        catalogSpells: spellCatalog.spells,
+        selectedAbilities: choices?.selectedAbilities,
+        selectedSpellIds: choices?.selectedSpellIds,
+      }),
+    );
+
+    const extras: string[] = [];
+    if (addedSpells.length > 0) extras.push(`magias: ${addedSpells.join(", ")}`);
+    if (addedResources.length > 0) extras.push(`recursos: ${addedResources.join(", ")}`);
+    return extras.length > 0
+      ? `Raça "${race.name}" aplicada (${extras.join(" • ")}).`
       : `Raça "${race.name}" aplicada à ficha.`;
   };
 

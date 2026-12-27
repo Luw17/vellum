@@ -679,12 +679,32 @@ export interface CharacterProficiencies {
 
 export type RaceSize = "tiny" | "small" | "medium" | "large";
 
+export interface RaceChoiceSpec {
+  abilityIncrease?: {
+    options: string[];
+    /** How many distinct attributes the player picks (default 1; e.g. 2 for Half-Elf / Variant Human) */
+    count?: number;
+    amount: number;
+  };
+  spellPicks?: FeatChoiceSpec["spellPicks"];
+}
+
+export interface RaceGrantedResource {
+  id: string;
+  name: string;
+  maxFormula: string;
+  resetOn: ResourceResetRule;
+  description?: string;
+}
+
 export interface RaceTraitDefinition {
   id: string;
   name: string;
   description?: string;
   enabled?: boolean;
   effect?: Effect;
+  grantedSpellIds?: string[];
+  grantedResource?: RaceGrantedResource;
 }
 
 export interface RaceDefinition {
@@ -695,12 +715,15 @@ export interface RaceDefinition {
   baseSpeed: number;
   /** Optional default attribute bonuses (e.g. { dex: 2, int: 1 }) */
   abilityBonuses?: Record<string, number>;
+  /** Interactive choices resolved when applying this race (e.g. Variant Human / Half-Elf ASI or spells) */
+  choices?: RaceChoiceSpec;
   languages: string[];
   senses?: string[];
   armorProficiencies?: ArmorType[];
   weaponProficiencies?: string[];
   skillProficiencies?: string[];
   grantedSpellIds?: string[];
+  grantedResource?: RaceGrantedResource;
   traits: RaceTraitDefinition[];
   tags: string[];
   description?: string;

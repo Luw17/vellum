@@ -5,6 +5,8 @@ import {
   type ArmorType,
   type CatalogRace,
   DND5E_STANDARD_RACES,
+  type RaceChoiceSpec,
+  type RaceGrantedResource,
   type RaceSize,
   type RaceTraitDefinition,
 } from "@vellum/core";
@@ -14,12 +16,14 @@ export interface CreateCatalogRaceInput {
   size: RaceSize;
   baseSpeed: number;
   abilityBonuses?: Record<string, number>;
+  choices?: RaceChoiceSpec;
   languages: string[];
   senses?: string[];
   armorProficiencies?: ArmorType[];
   weaponProficiencies?: string[];
   skillProficiencies?: string[];
   grantedSpellIds?: string[];
+  grantedResource?: RaceGrantedResource;
   traits: RaceTraitDefinition[];
   tags?: string[];
   description?: string;
@@ -96,6 +100,7 @@ export class RaceDatabaseStore {
       size: input.size,
       baseSpeed: Math.max(1.5, Math.min(30, input.baseSpeed)),
       abilityBonuses: input.abilityBonuses,
+      choices: input.choices,
       languages: input.languages.length > 0 ? input.languages : ["Comum"],
       senses: input.senses?.length ? input.senses : undefined,
       armorProficiencies: input.armorProficiencies?.length ? input.armorProficiencies : undefined,
@@ -104,6 +109,7 @@ export class RaceDatabaseStore {
         : undefined,
       skillProficiencies: input.skillProficiencies?.length ? input.skillProficiencies : undefined,
       grantedSpellIds: input.grantedSpellIds?.length ? input.grantedSpellIds : undefined,
+      grantedResource: input.grantedResource,
       traits: input.traits,
       tags,
       description: input.description?.trim() || undefined,

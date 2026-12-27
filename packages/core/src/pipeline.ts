@@ -85,7 +85,7 @@ export function runModifierPipeline(input: PipelineInput): PipelineOutput {
     const maxStacks = effect.stacking?.maxStacks;
     const stacks = maxStacks !== undefined ? Math.min(rawStacks, maxStacks) : rawStacks;
 
-    for (const modifier of effect.modifiers) {
+    for (const modifier of effect.modifiers ?? []) {
       if (modifier.target !== input.target) continue;
 
       const label = modifier.label ?? effect.name;

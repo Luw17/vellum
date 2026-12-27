@@ -260,17 +260,59 @@ const createCatalogFeatSchema = z.object({
     .optional(),
 });
 
+const raceGrantedResourceSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(80),
+  maxFormula: z.string().min(1).max(120),
+  resetOn: z.enum(["short_rest", "long_rest", "turn", "manual"]),
+});
+
 const createCatalogRaceSchema = z.object({
   name: z.string().trim().min(1).max(80),
   size: z.enum(["tiny", "small", "medium", "large"]).default("medium"),
   baseSpeed: z.number().min(1.5).max(30).default(9),
   abilityBonuses: z.record(z.number().int().min(-4).max(6)).optional(),
+  choices: z
+    .object({
+      abilityIncrease: z
+        .object({
+          options: z.array(z.string().min(1)).min(1),
+          amount: z.number().int().min(1).max(4),
+          count: z.number().int().min(1).max(6).optional(),
+        })
+        .optional(),
+      spellPicks: z
+        .array(
+          z.object({
+            label: z.string().min(1).max(80),
+            level: z.number().int().min(0).max(9),
+            schools: z
+              .array(
+                z.enum([
+                  "abjuration",
+                  "conjuration",
+                  "divination",
+                  "enchantment",
+                  "evocation",
+                  "illusion",
+                  "necromancy",
+                  "transmutation",
+                ]),
+              )
+              .optional(),
+            count: z.number().int().min(1).max(6),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
   languages: z.array(z.string().trim().min(1).max(40)).max(10).default(["Comum"]),
   senses: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
   armorProficiencies: z.array(z.enum(["light", "medium", "heavy", "shield"])).optional(),
   weaponProficiencies: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   skillProficiencies: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   grantedSpellIds: z.array(z.string().min(1)).max(10).optional(),
+  grantedResource: raceGrantedResourceSchema.optional(),
   traits: z
     .array(
       z.object({
@@ -279,6 +321,8 @@ const createCatalogRaceSchema = z.object({
         description: z.string().max(400).optional(),
         enabled: z.boolean().optional(),
         effect: z.record(z.unknown()).optional(),
+        grantedSpellIds: z.array(z.string().min(1)).max(10).optional(),
+        grantedResource: raceGrantedResourceSchema.optional(),
       }),
     )
     .default([]),

@@ -30,8 +30,10 @@ export function collectCharacterEffects(
   classCatalog?: Record<string, ClassDefinition>,
 ): Effect[] {
   const collected: Effect[] = [];
+  const activeEffectIds = new Set((base.activeEffects ?? []).map((e) => e.id));
 
   // 1. Passive effects granted by character classes/subclasses based on level
+  // Situational effects (enabled === false) are synced into base.activeEffects as user-toggleable checkboxes.
   if (classCatalog) {
     for (const entry of base.classes) {
       const classDef = classCatalog[entry.classId];
@@ -40,8 +42,16 @@ export function collectCharacterEffects(
         if (entry.level < feature.minLevel) continue;
         const reqSub = feature.requiredSubclassId ?? feature.subclassId;
         if (reqSub && reqSub !== entry.subclassId) continue;
-        if (feature.effect) {
-          collected.push(feature.effect);
+        if (
+          feature.effect &&
+          feature.effect.enabled !== false &&
+          !activeEffectIds.has(feature.effect.id)
+        ) {
+          collected.push({
+            ...feature.effect,
+            modifiers: feature.effect.modifiers ?? [],
+            defenses: feature.effect.defenses ?? [],
+          });
         }
       }
     }
@@ -56,27 +66,49 @@ export function collectCharacterEffects(
       collected.push(armorEff);
     }
     if (item.effect) {
-      collected.push(item.effect);
+      collected.push({
+        ...item.effect,
+        modifiers: item.effect.modifiers ?? [],
+        defenses: item.effect.defenses ?? [],
+      });
     }
   }
 
   // 3. Effects from enabled Race Traits (attribute bonuses, resistances, Dwarven Toughness, etc.)
+  // Situational trait effects (enabled === false) live in base.activeEffects as toggles.
   for (const trait of base.raceTraits ?? []) {
     if (trait.enabled === false || !trait.effect) continue;
-    collected.push({ ...trait.effect, enabled: true });
+    if (trait.effect.enabled === false || activeEffectIds.has(trait.effect.id)) continue;
+    collected.push({
+      ...trait.effect,
+      enabled: true,
+      modifiers: trait.effect.modifiers ?? [],
+      defenses: trait.effect.defenses ?? [],
+    });
   }
 
   // 4. Effects from enabled Feats (Tough, Alert, Mobile, War Caster, GWM, etc.)
   for (const feat of base.feats ?? []) {
     if (!feat.enabled || !feat.effect) continue;
-    collected.push({ ...feat.effect, enabled: true });
+    collected.push({
+      ...feat.effect,
+      enabled: true,
+      modifiers: feat.effect.modifiers ?? [],
+      defenses: feat.effect.defenses ?? [],
+    });
   }
 
   // 5. Effects from active Class Collection entries (Infusions, Bioaprimoramentos, Invocations, etc.)
   collected.push(...collectActiveCollectionEffects(base, classCatalog));
 
   // 6. Active buffs / debuffs / toggleable features
-  collected.push(...base.activeEffects);
+  for (const eff of base.activeEffects ?? []) {
+    collected.push({
+      ...eff,
+      modifiers: eff.modifiers ?? [],
+      defenses: eff.defenses ?? [],
+    });
+  }
 
   return collected;
 }
