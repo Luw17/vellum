@@ -849,6 +849,8 @@ export interface PipelineStep {
   label: string;
   phase: ModifierPhase | "situational" | "defense";
   formula: string;
+  /** Optional evaluated expression with variables and dice expanded (e.g. "1 + (5 + 6 + 8)") */
+  resolvedFormula?: string;
   value: number;
   applied: boolean;
   reasonIfIgnored?: string;

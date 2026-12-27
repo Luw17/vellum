@@ -1,6 +1,49 @@
 import { useState } from "react";
 import type { RollFeedEntry } from "../types.js";
 
+const VAR_LABELS: Record<string, string> = {
+  "@str.mod": "FOR",
+  "@dex.mod": "DES",
+  "@con.mod": "CON",
+  "@int.mod": "INT",
+  "@wis.mod": "SAB",
+  "@cha.mod": "CAR",
+  "@pb": "Prof",
+  "@spell.mod": "Conj.",
+  "@level": "Nível",
+};
+
+function humanizeFormula(formula: string): string {
+  let out = formula.trim();
+  // Strip leading dice notation like "1d20 + (" / "2d20kh1 + (" for base bonus display
+  out = out.replace(/^(?:\d*d\d+(?:kh\d+|kl\d+|dh\d+|dl\d+)?)\s*\+\s*/i, "");
+  if (out.startsWith("(") && out.endsWith(")")) {
+    out = out.slice(1, -1).trim();
+  }
+  for (const [token, label] of Object.entries(VAR_LABELS)) {
+    out = out.replaceAll(token, label);
+  }
+  return out;
+}
+
+function stripLeadingDiceFromResolved(resolved?: string): string | null {
+  if (!resolved) return null;
+  let out = resolved.trim();
+  out = out.replace(/^\[[^\]]+\]\s*\+\s*/, "");
+  if (out.startsWith("(") && out.endsWith(")")) {
+    out = out.slice(1, -1).trim();
+  }
+  return out || null;
+}
+
+function formatStepValue(phase: string, value: number): string {
+  if (phase === "mult") return `×${value}`;
+  if (phase === "flat" || phase === "situational") {
+    return value >= 0 ? `+${value}` : String(value);
+  }
+  return String(value);
+}
+
 interface RollFeedPanelProps {
   entries: RollFeedEntry[];
   isRoomConnected: boolean;
@@ -351,29 +394,89 @@ export function RollFeedPanel({
 
                 {expanded && (
                   <div className="mt-2 flex flex-col gap-1 border-t border-stone-800 pt-2">
-                    {result.steps.map((step, idx) => (
-                      <div
-                        key={`${entry.id}-step-${idx}`}
-                        className={`flex items-center justify-between gap-2 text-[11px] ${
-                          step.applied ? "text-stone-300" : "text-stone-500 line-through"
-                        }`}
-                      >
-                        <span className="truncate">
-                          <span className="mr-1.5 rounded bg-stone-800 px-1 py-0.5 font-mono text-[9px] uppercase text-stone-400">
-                            {step.phase}
-                          </span>
-                          {step.label}
-                          {!step.applied && step.reasonIfIgnored && (
-                            <span className="ml-1 text-[10px] text-stone-500 no-underline">
-                              ({step.reasonIfIgnored})
+                    {result.steps.map((step, idx) => {
+                      const hasDiceAndBonus =
+                        step.phase === "base" &&
+                        step.applied &&
+                        step.dice &&
+                        step.dice.length > 0 &&
+                        step.formula.includes("+");
+
+                      if (hasDiceAndBonus && step.dice) {
+                        const diceSum = step.dice.reduce((sum, g) => sum + g.subtotal, 0);
+                        const bonusSum = Math.floor(step.value - diceSum);
+                        const diceLabel = step.dice
+                          .map((g) => `${g.notation} [${g.rolls.map((r) => r.value).join(", ")}]`)
+                          .join(" + ");
+                        const prettyFormula = humanizeFormula(step.formula);
+                        const resolvedBonus = stripLeadingDiceFromResolved(step.resolvedFormula);
+
+                        return (
+                          <div key={`${entry.id}-step-${idx}`} className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-stone-200">
+                              <span className="truncate">
+                                <span className="mr-1.5 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300">
+                                  dado
+                                </span>
+                                <span className="font-mono">{diceLabel}</span>
+                              </span>
+                              <span className="shrink-0 font-mono font-bold text-amber-200">
+                                {diceSum}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-stone-300">
+                              <span className="truncate">
+                                <span className="mr-1.5 rounded bg-stone-800 px-1 py-0.5 font-mono text-[9px] uppercase text-stone-400">
+                                  base
+                                </span>
+                                <span>{step.label}</span>
+                                {prettyFormula && (
+                                  <span className="ml-1.5 font-mono text-[10px] text-stone-400">
+                                    ({prettyFormula}
+                                    {resolvedBonus && resolvedBonus !== prettyFormula
+                                      ? ` = ${resolvedBonus}`
+                                      : ""}
+                                    )
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 font-mono text-stone-200">
+                                {bonusSum >= 0 ? `+${bonusSum}` : String(bonusSum)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={`${entry.id}-step-${idx}`}
+                          className={`flex items-center justify-between gap-2 text-[11px] ${
+                            step.applied ? "text-stone-300" : "text-stone-500 line-through"
+                          }`}
+                        >
+                          <span className="truncate">
+                            <span className="mr-1.5 rounded bg-stone-800 px-1 py-0.5 font-mono text-[9px] uppercase text-stone-400">
+                              {step.phase}
                             </span>
-                          )}
-                        </span>
-                        <span className="shrink-0 font-mono">
-                          {step.phase === "mult" ? `×${step.value}` : step.value}
-                        </span>
-                      </div>
-                    ))}
+                            {step.label}
+                            {step.damageType && (
+                              <span className="ml-1 text-[10px] text-rose-300/80">
+                                ({step.damageType})
+                              </span>
+                            )}
+                            {!step.applied && step.reasonIfIgnored && (
+                              <span className="ml-1 text-[10px] text-stone-500 no-underline">
+                                ({step.reasonIfIgnored})
+                              </span>
+                            )}
+                          </span>
+                          <span className="shrink-0 font-mono">
+                            {formatStepValue(step.phase, step.value)}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </article>
