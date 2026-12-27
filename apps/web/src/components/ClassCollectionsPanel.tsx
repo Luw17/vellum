@@ -2,11 +2,11 @@ import {
   type BaseCharacter,
   type CatalogSpell,
   type CharacterClassCollectionState,
+  type ClassCollectionCostSource,
   type ClassCollectionEntry,
   type ClassDefinition,
   type EffectiveCharacter,
   type InventoryItem,
-  addCollectionDose,
   consumeCollectionDose,
   evaluateFormula,
   expandFormulaDice,
@@ -26,10 +26,20 @@ interface ClassCollectionsPanelProps {
   catalogSpells: CatalogSpell[];
   onUpdateCollectionState: (collectionId: string, next: CharacterClassCollectionState) => void;
   onRollEntry: (title: string, formula: string, subtitle: string, resourceId?: string) => void;
-  onConsumeSpellSlot?: (level: number) => void;
-  onRestoreSpellSlot?: (level: number) => void;
-  onConsumeResource?: (resourceId: string) => void;
-  onRestoreResource?: (resourceId: string) => void;
+  onPrepareDose?: (params: {
+    collectionId: string;
+    entryId: string;
+    level?: number;
+    costSource: ClassCollectionCostSource;
+    resourceId?: string;
+  }) => void;
+  onRefundDose?: (params: {
+    collectionId: string;
+    entryId: string;
+    level?: number;
+    costSource: ClassCollectionCostSource;
+    resourceId?: string;
+  }) => void;
   onSendRollTableResult: (title: string, summaryText: string) => void;
   onSaveRollTableToInventory: (item: InventoryItem) => void;
   onOpenClassDiceModal: () => void;
@@ -49,10 +59,8 @@ export function ClassCollectionsPanel({
   catalogSpells,
   onUpdateCollectionState,
   onRollEntry,
-  onConsumeSpellSlot,
-  onRestoreSpellSlot,
-  onConsumeResource,
-  onRestoreResource,
+  onPrepareDose,
+  onRefundDose,
   onSendRollTableResult,
   onSaveRollTableToInventory,
   onOpenClassDiceModal,
@@ -228,18 +236,12 @@ export function ClassCollectionsPanel({
   const handlePrepareDose = (entry: ClassCollectionEntry, chosenLevel?: number) => {
     const minLevel = entry.spellLevel ?? 0;
     const effectiveLevel = chosenLevel ?? (minLevel > 0 ? minLevel : undefined);
-    if (costSource === "spell_slot" && effectiveLevel !== undefined && effectiveLevel > 0) {
-      onConsumeSpellSlot?.(effectiveLevel);
-    } else if (costSource === "resource" && collection.resourceId) {
-      onConsumeResource?.(collection.resourceId);
-    }
-    const nextKnown = state.knownIds.includes(entry.id)
-      ? state.knownIds
-      : [...state.knownIds, entry.id];
-    onUpdateCollectionState(collection.id, {
-      ...state,
-      knownIds: nextKnown,
-      doses: addCollectionDose(state.doses, entry.id, effectiveLevel, 1),
+    onPrepareDose?.({
+      collectionId: collection.id,
+      entryId: entry.id,
+      level: effectiveLevel,
+      costSource,
+      resourceId: collection.resourceId,
     });
     setSlotPickerEntryId(null);
   };
@@ -264,14 +266,12 @@ export function ClassCollectionsPanel({
   };
 
   const handleRefundDose = (entryId: string, doseLevel: number | undefined) => {
-    if (costSource === "spell_slot" && doseLevel !== undefined && doseLevel > 0) {
-      onRestoreSpellSlot?.(doseLevel);
-    } else if (costSource === "resource" && collection.resourceId) {
-      onRestoreResource?.(collection.resourceId);
-    }
-    onUpdateCollectionState(collection.id, {
-      ...state,
-      doses: consumeCollectionDose(state.doses, entryId, doseLevel, 1),
+    onRefundDose?.({
+      collectionId: collection.id,
+      entryId,
+      level: doseLevel,
+      costSource,
+      resourceId: collection.resourceId,
     });
   };
 
@@ -1002,6 +1002,7 @@ export function ClassCollectionsPanel({
                       const availableSlots = (effective.spellcasting?.slots ?? []).filter(
                         (s) => s.level >= minSlotLvl && s.max > 0,
                       );
+                      const hasAnyAvailableSlot = availableSlots.some((s) => s.current > 0);
                       const linkedRes = collection.resourceId
                         ? effective.resources[collection.resourceId]
                         : undefined;
@@ -1009,6 +1010,7 @@ export function ClassCollectionsPanel({
                         costSource === "resource" &&
                         linkedRes !== undefined &&
                         linkedRes.current <= 0;
+                      const outOfSlots = needsSlotPicker && !hasAnyAvailableSlot;
 
                       return (
                         <div className="relative flex items-center gap-1.5">
@@ -1019,7 +1021,14 @@ export function ClassCollectionsPanel({
                           )}
                           <button
                             type="button"
-                            disabled={outOfResource}
+                            disabled={outOfResource || outOfSlots}
+                            title={
+                              outOfSlots
+                                ? `Sem espaços de magia ≥ ${minSlotLvl}º círculo disponíveis`
+                                : outOfResource
+                                  ? "Sem usos disponíveis no recurso da coleção"
+                                  : undefined
+                            }
                             onClick={() => {
                               if (needsSlotPicker) {
                                 setSlotPickerEntryId((prev) =>
@@ -1047,13 +1056,9 @@ export function ClassCollectionsPanel({
                                 </button>
                               </div>
                               {availableSlots.length === 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handlePrepareDose(entry, minSlotLvl)}
-                                  className="w-full rounded-lg bg-stone-900 px-2.5 py-1.5 text-left text-[11px] font-semibold text-amber-300 hover:bg-stone-800"
-                                >
-                                  Preparar no Nv {minSlotLvl} (sem slots)
-                                </button>
+                                <p className="px-1 py-1 text-[11px] text-stone-400">
+                                  Sem espaços de magia ≥ {minSlotLvl}º círculo disponíveis.
+                                </p>
                               ) : (
                                 <div className="flex flex-col gap-1">
                                   {availableSlots.map((slot) => (

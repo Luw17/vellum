@@ -21,6 +21,7 @@ import {
   STARTER_CLASS_CATALOG,
   type SpellcastingConfig,
   type ToolProficiencyEntry,
+  addCollectionDose,
   applyRaceToCharacter,
   applyRestToClassCollections,
   applyRestToResources,
@@ -28,6 +29,7 @@ import {
   collectCharacterActions,
   collectCharacterEffects,
   computeEffectiveCharacter,
+  consumeCollectionDose,
   consumeSpellSlot,
   createDemoCharacter,
   evaluateFormula,
@@ -2123,43 +2125,103 @@ export function App() {
                     catalogSpells={spellCatalog.spells}
                     onUpdateCollectionState={handleUpdateClassCollection}
                     onRollEntry={handleRollCollectionEntry}
-                    onConsumeSpellSlot={(level) => {
+                    onPrepareDose={({ collectionId, entryId, level, costSource, resourceId }) => {
                       updateCharacterAndSync((prev) => {
-                        if (!prev.spellcasting) return prev;
+                        let nextSpellcasting = prev.spellcasting;
+                        let nextResources = prev.resources;
+
+                        if (costSource === "spell_slot" && level !== undefined && level > 0) {
+                          if (!prev.spellcasting) return prev;
+                          const slot = prev.spellcasting.slots.find((s) => s.level === level);
+                          if (!slot || slot.current <= 0) return prev;
+                          nextSpellcasting = consumeSpellSlot(prev.spellcasting, level, false);
+                        } else if (costSource === "resource" && resourceId) {
+                          const res = prev.resources.find((r) => r.id === resourceId);
+                          if (!res || res.current <= 0) return prev;
+                          nextResources = prev.resources.map((r) =>
+                            r.id === resourceId ? { ...r, current: Math.max(0, r.current - 1) } : r,
+                          );
+                        }
+
+                        const prevCol = prev.classCollections?.[collectionId] ?? {
+                          knownIds: [],
+                          activeIds: [],
+                          targetEquipmentByEntryId: {},
+                          customEntries: [],
+                        };
+                        const nextKnown = prevCol.knownIds.includes(entryId)
+                          ? prevCol.knownIds
+                          : [...prevCol.knownIds, entryId];
+
                         return {
                           ...prev,
-                          spellcasting: consumeSpellSlot(prev.spellcasting, level, false),
+                          spellcasting: nextSpellcasting,
+                          resources: nextResources,
+                          classCollections: {
+                            ...(prev.classCollections ?? {}),
+                            [collectionId]: {
+                              ...prevCol,
+                              knownIds: nextKnown,
+                              doses: addCollectionDose(prevCol.doses, entryId, level, 1),
+                            },
+                          },
                         };
                       });
                     }}
-                    onRestoreSpellSlot={(level) => {
+                    onRefundDose={({ collectionId, entryId, level, costSource, resourceId }) => {
                       updateCharacterAndSync((prev) => {
-                        if (!prev.spellcasting) return prev;
-                        return {
-                          ...prev,
-                          spellcasting: {
+                        const prevCol = prev.classCollections?.[collectionId];
+                        if (!prevCol) return prev;
+                        const existingDose = (prevCol.doses ?? []).find(
+                          (d) => d.entryId === entryId && d.level === level && d.count > 0,
+                        );
+                        if (!existingDose) return prev;
+
+                        let nextSpellcasting = prev.spellcasting;
+                        let nextResources = prev.resources;
+
+                        if (
+                          costSource === "spell_slot" &&
+                          level !== undefined &&
+                          level > 0 &&
+                          prev.spellcasting
+                        ) {
+                          nextSpellcasting = {
                             ...prev.spellcasting,
                             slots: prev.spellcasting.slots.map((s) =>
                               s.level === level
                                 ? { ...s, current: Math.min(s.max, s.current + 1) }
                                 : s,
                             ),
+                          };
+                        } else if (costSource === "resource" && resourceId) {
+                          const maxRes = effective.resources[resourceId]?.max;
+                          nextResources = prev.resources.map((r) =>
+                            r.id === resourceId
+                              ? {
+                                  ...r,
+                                  current:
+                                    maxRes !== undefined
+                                      ? Math.min(maxRes, r.current + 1)
+                                      : r.current + 1,
+                                }
+                              : r,
+                          );
+                        }
+
+                        return {
+                          ...prev,
+                          spellcasting: nextSpellcasting,
+                          resources: nextResources,
+                          classCollections: {
+                            ...(prev.classCollections ?? {}),
+                            [collectionId]: {
+                              ...prevCol,
+                              doses: consumeCollectionDose(prevCol.doses, entryId, level, 1),
+                            },
                           },
                         };
                       });
-                    }}
-                    onConsumeResource={(resourceId) => {
-                      const res = character.resources.find((r) => r.id === resourceId);
-                      if (res && res.current > 0) {
-                        handleToggleResourcePip(resourceId, res.current - 1);
-                      }
-                    }}
-                    onRestoreResource={(resourceId) => {
-                      const res = character.resources.find((r) => r.id === resourceId);
-                      const max = effective.resources[resourceId]?.max ?? res?.current ?? 0;
-                      if (res && res.current < max) {
-                        handleToggleResourcePip(resourceId, res.current + 1);
-                      }
                     }}
                     onSendRollTableResult={(_title, summaryText) => {
                       if (room.isConnected) {
