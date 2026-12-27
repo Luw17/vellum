@@ -2358,6 +2358,8 @@ export function App() {
                       });
                     }}
                     onRemoveNpc={room.gmRemoveNpc}
+                    onRemoveCharacter={room.gmRemoveCharacter}
+                    onPruneInactiveCharacters={room.gmPruneInactiveCharacters}
                     onApplyDamage={room.gmApplyDamage}
                   />
                 )}

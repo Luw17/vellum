@@ -603,9 +603,13 @@ export class RoomHub {
         return;
       }
 
-      case "gm_remove_npc": {
+      case "gm_remove_npc":
+      case "gm_remove_character": {
         if (conn.role !== "gm") {
-          this.send(conn.socket, { type: "error", message: "Apenas o Mestre pode remover NPCs." });
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode remover fichas da sala.",
+          });
           return;
         }
         delete room.characters[msg.characterId];
@@ -616,6 +620,40 @@ export class RoomHub {
         }
         this.store.save();
         this.broadcast(roomCode, { type: "character_removed", characterId: msg.characterId });
+        this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
+        return;
+      }
+
+      case "gm_prune_inactive_characters": {
+        if (conn.role !== "gm") {
+          this.send(conn.socket, {
+            type: "error",
+            message: "Apenas o Mestre pode limpar fichas inativas da sala.",
+          });
+          return;
+        }
+        const activeCharIds = new Set(
+          this.listParticipants(roomCode)
+            .filter((p) => p.online && p.characterId)
+            .map((p) => p.characterId as string),
+        );
+        const npcSet = new Set(room.npcIds);
+        const toRemove = Object.keys(room.characters).filter(
+          (id) => !activeCharIds.has(id) && !npcSet.has(id),
+        );
+        if (toRemove.length === 0) return;
+
+        for (const charId of toRemove) {
+          delete room.characters[charId];
+          room.combat.entries = room.combat.entries.filter((e) => e.characterId !== charId);
+        }
+        if (room.combat.turnIndex >= room.combat.entries.length) {
+          room.combat.turnIndex = 0;
+        }
+        this.store.save();
+        for (const charId of toRemove) {
+          this.broadcast(roomCode, { type: "character_removed", characterId: charId });
+        }
         this.broadcast(roomCode, { type: "combat_updated", combat: room.combat });
         return;
       }

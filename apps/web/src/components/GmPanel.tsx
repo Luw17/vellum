@@ -48,6 +48,8 @@ interface GmPanelProps {
   onDeleteCatalogMonster: (monsterId: string) => Promise<void>;
   onRollNpcAction: (characterId: string, actionId: string, kind: "attack" | "damage") => void;
   onRemoveNpc: (characterId: string) => void;
+  onRemoveCharacter: (characterId: string) => void;
+  onPruneInactiveCharacters: () => void;
   onApplyDamage: (characterId: string, amount: number, damageType: string) => void;
 }
 
@@ -72,6 +74,8 @@ export function GmPanel({
   onDeleteCatalogMonster,
   onRollNpcAction,
   onRemoveNpc,
+  onRemoveCharacter,
+  onPruneInactiveCharacters,
   onApplyDamage,
 }: GmPanelProps) {
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
@@ -112,6 +116,12 @@ export function GmPanel({
 
   const charList = Object.values(characters);
   const npcSet = new Set(npcIds);
+  const onlineCharIds = new Set(
+    participants.filter((p) => p.online && p.characterId).map((p) => p.characterId as string),
+  );
+  const inactivePlayerCount = charList.filter(
+    (c) => !npcSet.has(c.id) && !onlineCharIds.has(c.id),
+  ).length;
 
   const filteredMonsters = catalogMonsters.filter((m) =>
     !monSearch.trim()
@@ -224,17 +234,29 @@ export function GmPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleHiddenRollMode}
-          className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-            hiddenRollMode
-              ? "bg-purple-500/20 text-purple-200 ring-1 ring-purple-400/50"
-              : "bg-stone-950 text-stone-400 ring-1 ring-stone-800 hover:text-stone-200"
-          }`}
-        >
-          {hiddenRollMode ? "🔒 Oculta ON" : "🔓 Pública"}
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {inactivePlayerCount > 0 && (
+            <button
+              type="button"
+              onClick={onPruneInactiveCharacters}
+              title="Remove da sala todas as fichas de jogadores que não estão conectados na sessão agora (não apaga a ficha da conta)"
+              className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold text-rose-200 transition hover:bg-rose-500/20"
+            >
+              Limpar offline ({inactivePlayerCount})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleHiddenRollMode}
+            className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+              hiddenRollMode
+                ? "bg-purple-500/20 text-purple-200 ring-1 ring-purple-400/50"
+                : "bg-stone-950 text-stone-400 ring-1 ring-stone-800 hover:text-stone-200"
+            }`}
+          >
+            {hiddenRollMode ? "🔒 Oculta ON" : "🔓 Pública"}
+          </button>
+        </div>
       </div>
 
       {/* Combat Tracker Controls */}
@@ -585,6 +607,7 @@ export function GmPanel({
             const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, { classCatalog });
             const isSelected = selectedCharId === char.id;
             const isNpc = npcSet.has(char.id);
+            const isOnline = !isNpc && onlineCharIds.has(char.id);
             return (
               <div
                 key={char.id}
@@ -599,7 +622,18 @@ export function GmPanel({
                           NPC
                         </span>
                       ) : (
-                        <span className="font-normal text-stone-400">Nv {eff.level}</span>
+                        <>
+                          <span className="font-normal text-stone-400">Nv {eff.level}</span>
+                          {isOnline ? (
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                              ● Online
+                            </span>
+                          ) : (
+                            <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
+                              Offline
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px]">
@@ -618,16 +652,18 @@ export function GmPanel({
                     >
                       {isSelected ? "Fechar" : "Gerenciar"}
                     </button>
-                    {isNpc && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveNpc(char.id)}
-                        title="Remover NPC"
-                        className="rounded-lg bg-stone-900 px-1.5 py-1 text-xs text-stone-500 hover:text-rose-400"
-                      >
-                        ×
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => (isNpc ? onRemoveNpc(char.id) : onRemoveCharacter(char.id))}
+                      title={
+                        isNpc
+                          ? "Remover NPC da sala"
+                          : "Remover ficha da sala da sessão (não apaga da conta do jogador)"
+                      }
+                      className="rounded-lg bg-stone-900 px-2 py-1 text-xs font-bold text-stone-400 hover:bg-rose-500/15 hover:text-rose-300"
+                    >
+                      ×
+                    </button>
                   </div>
                 </div>
 

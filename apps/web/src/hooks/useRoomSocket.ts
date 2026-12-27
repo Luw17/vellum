@@ -386,6 +386,17 @@ export function useRoomSocket({
     [sendRaw],
   );
 
+  const gmRemoveCharacter = useCallback(
+    (characterId: string) => {
+      sendRaw({ type: "gm_remove_character", characterId });
+    },
+    [sendRaw],
+  );
+
+  const gmPruneInactiveCharacters = useCallback(() => {
+    sendRaw({ type: "gm_prune_inactive_characters" });
+  }, [sendRaw]);
+
   const gmApplyDamage = useCallback(
     (characterId: string, amount: number, damageType: string) => {
       sendRaw({ type: "gm_apply_damage", characterId, amount, damageType });
@@ -418,6 +429,8 @@ export function useRoomSocket({
     gmNextTurn,
     gmSpawnNpc,
     gmRemoveNpc,
+    gmRemoveCharacter,
+    gmPruneInactiveCharacters,
     gmApplyDamage,
   };
 }
