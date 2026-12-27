@@ -7,6 +7,8 @@ import {
   type ModifierPhase,
 } from "@vellum/core";
 import { useState } from "react";
+import { COMBAT_TAG_OPTIONS, formatDamageTypePt } from "../i18n.js";
+import { MultiSelectChips } from "./MultiSelectChips.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
 
@@ -77,7 +79,7 @@ export function BuffsPanel({
   const [buffName, setBuffName] = useState("");
   const [buffDuration, setBuffDuration] = useState<DurationType>("permanent");
   const [buffDurationCount, setBuffDurationCount] = useState("3");
-  const [buffTags, setBuffTags] = useState("");
+  const [buffTags, setBuffTags] = useState<string[]>([]);
   const [startEnabled, setStartEnabled] = useState(true);
   const [draftMods, setDraftMods] = useState<DraftModifier[]>([makeEmptyDraft(1)]);
 
@@ -85,10 +87,7 @@ export function BuffsPanel({
     e.preventDefault();
     if (!buffName.trim()) return;
 
-    const requireTags = buffTags
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
+    const requireTags = buffTags.map((t) => t.trim()).filter(Boolean);
 
     const modifiers: Modifier[] = draftMods
       .filter((m) => m.formula.trim())
@@ -120,7 +119,7 @@ export function BuffsPanel({
     });
 
     setBuffName("");
-    setBuffTags("");
+    setBuffTags([]);
     setDraftMods([makeEmptyDraft(1)]);
   };
 
@@ -222,7 +221,7 @@ export function BuffsPanel({
                             }`}
                           >
                             {TARGET_LABEL[mod.target] ?? mod.target}: {mod.formula}
-                            {mod.damageType ? ` (${mod.damageType})` : ""}
+                            {mod.damageType ? ` (${formatDamageTypePt(mod.damageType)})` : ""}
                             {mod.requireTags ? ` [${mod.requireTags.join(",")}]` : ""}
                           </span>
                         );
@@ -428,7 +427,7 @@ export function BuffsPanel({
                           <option value="">Da arma</option>
                           {damageTypes.map((dt) => (
                             <option key={dt} value={dt}>
-                              {dt}
+                              {formatDamageTypePt(dt)}
                             </option>
                           ))}
                         </select>
@@ -482,36 +481,21 @@ export function BuffsPanel({
                     className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100"
                   />
                 </label>
-              ) : (
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                    Tags exigidas (opcional)
-                  </span>
-                  <input
-                    type="text"
-                    value={buffTags}
-                    onChange={(e) => setBuffTags(e.target.value)}
-                    placeholder="Ex.: melee, ranged, weapon"
-                    className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-600"
-                  />
-                </label>
-              )}
+              ) : null}
             </div>
 
-            {(buffDuration === "rounds" || buffDuration === "turns") && (
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                  Tags exigidas (opcional)
-                </span>
-                <input
-                  type="text"
-                  value={buffTags}
-                  onChange={(e) => setBuffTags(e.target.value)}
-                  placeholder="Ex.: melee, ranged, weapon"
-                  className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-600"
-                />
-              </label>
-            )}
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                Aplicar somente em rolagens com estas tags (opcional)
+              </span>
+              <MultiSelectChips
+                options={COMBAT_TAG_OPTIONS}
+                selected={buffTags}
+                onChange={setBuffTags}
+                allowCustom
+                customPlaceholder="Tag extra (opcional)..."
+              />
+            </div>
 
             <label className="flex items-center gap-2 text-xs text-stone-300">
               <input

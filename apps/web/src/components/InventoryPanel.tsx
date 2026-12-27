@@ -12,6 +12,7 @@ import {
   formatGoldValue,
 } from "@vellum/core";
 import { useState } from "react";
+import { formatDamageTypePt } from "../i18n.js";
 import { D20Icon } from "./VellumIcons.js";
 
 interface InventoryPanelProps {
@@ -388,7 +389,7 @@ export function InventoryPanel({
                         {item.rollFormula && (
                           <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] text-rose-200">
                             {item.rollFormula}
-                            {item.damageType ? ` ${item.damageType}` : ""}
+                            {item.damageType ? ` ${formatDamageTypePt(item.damageType)}` : ""}
                           </span>
                         )}
                       </div>

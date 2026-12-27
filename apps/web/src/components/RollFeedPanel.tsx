@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatDamageTypePt } from "../i18n.js";
 import type { RollFeedEntry } from "../types.js";
 
 const VAR_LABELS: Record<string, string> = {
@@ -400,7 +401,7 @@ export function RollFeedPanel({
                           >
                             <span>{part.total}</span>
                             <span className="text-[10px] font-semibold uppercase text-rose-300/80">
-                              {part.damageType}
+                              {formatDamageTypePt(part.damageType)}
                             </span>
                           </span>
                         ))}
@@ -543,7 +544,7 @@ export function RollFeedPanel({
                             {step.label}
                             {step.damageType && (
                               <span className="ml-1 text-[10px] text-rose-300/80">
-                                ({step.damageType})
+                                ({formatDamageTypePt(step.damageType)})
                               </span>
                             )}
                             {!step.applied && step.reasonIfIgnored && (

@@ -18,6 +18,7 @@ import {
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomSpellPayload } from "../hooks/useSpellCatalog.js";
+import { formatDamageTypePt } from "../i18n.js";
 import { formatSigned } from "../types.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon, SparklesIcon } from "./VellumIcons.js";
@@ -945,7 +946,7 @@ export function SpellsPanel({
                             {spell.addProficiencyToDamage
                               ? ` +${effective.proficiencyBonus} PB`
                               : ""}
-                            {spell.damageType ? ` ${spell.damageType}` : ""}
+                            {spell.damageType ? ` ${formatDamageTypePt(spell.damageType)}` : ""}
                           </span>
                         )}
                         {spell.saveAttribute && (
@@ -1686,7 +1687,7 @@ export function SpellsPanel({
                           {sp.actionKind === "heal" ? "Cura: " : "Dano: "}
                           {scaledFormula}
                           {sp.addProficiencyToDamage ? ` + ${effective.proficiencyBonus} (PB)` : ""}
-                          {sp.damageType ? ` (${sp.damageType})` : ""}
+                          {sp.damageType ? ` (${formatDamageTypePt(sp.damageType)})` : ""}
                         </span>
                       )}
                     </div>

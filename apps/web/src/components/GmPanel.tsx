@@ -9,7 +9,9 @@ import {
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomMonsterPayload } from "../hooks/useMonsterCatalog.js";
+import { formatDamageTypePt } from "../i18n.js";
 import type { RoomParticipant } from "../types.js";
+import { MultiSelectChips } from "./MultiSelectChips.js";
 
 interface GmPanelProps {
   participants: RoomParticipant[];
@@ -98,7 +100,7 @@ export function GmPanel({
   const [monAc, setMonAc] = useState("15");
   const [monInit, setMonInit] = useState("2");
   const [monCr, setMonCr] = useState("");
-  const [monResist, setMonResist] = useState("");
+  const [monResists, setMonResists] = useState<string[]>([]);
   const [monAttacks, setMonAttacks] = useState<
     Array<{
       id: string;
@@ -177,10 +179,7 @@ export function GmPanel({
         ac: Math.max(1, Number.parseInt(monAc, 10) || 13),
         initiativeBonus: Number.parseInt(monInit, 10) || 0,
         cr: monCr.trim() || undefined,
-        resistances: monResist
-          .split(",")
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean),
+        resistances: monResists,
         attacks: monAttacks
           .filter((a) => a.name.trim())
           .map((a) => ({
@@ -194,7 +193,7 @@ export function GmPanel({
       spawnFromCatalog(created);
       setMonName("");
       setMonCr("");
-      setMonResist("");
+      setMonResists([]);
       setMonNotes("");
       setMonAttacks([
         {
@@ -509,7 +508,7 @@ export function GmPanel({
                         >
                           {DND5E_BASE_RULESET.damageTypes.map((dt) => (
                             <option key={dt} value={dt}>
-                              {dt}
+                              {formatDamageTypePt(dt)}
                             </option>
                           ))}
                         </select>
@@ -532,19 +531,21 @@ export function GmPanel({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
                   Resistências a Dano (opcional)
                 </span>
-                <input
-                  type="text"
-                  value={monResist}
-                  onChange={(e) => setMonResist(e.target.value)}
-                  placeholder="Separadas por vírgula: fire, slashing"
-                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-600"
+                <MultiSelectChips
+                  options={DND5E_BASE_RULESET.damageTypes.map((dt) => ({
+                    value: dt,
+                    label: formatDamageTypePt(dt),
+                  }))}
+                  selected={monResists}
+                  onChange={setMonResists}
+                  accent="rose"
                 />
-              </label>
+              </div>
               <label className="flex flex-col gap-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
                   Notas / Habilidades Especiais (opcional)
@@ -780,7 +781,7 @@ export function GmPanel({
                             <div className="min-w-0">
                               <span className="font-semibold text-stone-100">{atk.name}</span>
                               <span className="ml-1.5 font-mono text-[10px] text-stone-400">
-                                ({atk.damageFormula} {atk.damageType})
+                                ({atk.damageFormula} {formatDamageTypePt(atk.damageType)})
                               </span>
                             </div>
                             <div className="flex shrink-0 items-center gap-1">
@@ -827,7 +828,7 @@ export function GmPanel({
                         >
                           {DND5E_BASE_RULESET.damageTypes.map((dt) => (
                             <option key={dt} value={dt}>
-                              {dt}
+                              {formatDamageTypePt(dt)}
                             </option>
                           ))}
                         </select>

@@ -8,6 +8,7 @@ import type {
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomRacePayload } from "../hooks/useRaceCatalog.js";
+import { formatDamageTypePt } from "../i18n.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
 
@@ -564,7 +565,7 @@ export function RacesPanel({
                   <option value="none">Sem resistência elemental</option>
                   {ruleset.damageTypes.map((dt) => (
                     <option key={dt} value={dt}>
-                      Resistência: {dt}
+                      Resistência: {formatDamageTypePt(dt)}
                     </option>
                   ))}
                 </select>

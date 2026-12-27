@@ -16,6 +16,7 @@ import {
   resolveDoseRollFormula,
 } from "@vellum/core";
 import { useState } from "react";
+import { formatDamageTypePt } from "../i18n.js";
 import { RollTablesSection } from "./RollTablesSection.js";
 import { D20Icon } from "./VellumIcons.js";
 
@@ -255,7 +256,7 @@ export function ClassCollectionsPanel({
       const formula = resolveDoseRollFormula(entry, doseLevel);
       if (formula) {
         const lvlTag = doseLevel !== undefined && doseLevel > 0 ? ` • Nv ${doseLevel}` : "";
-        const dmgTag = entry.damageType ? ` (${entry.damageType})` : "";
+        const dmgTag = entry.damageType ? ` (${formatDamageTypePt(entry.damageType)})` : "";
         onRollEntry(entry.name, formula, `${collection.name}${lvlTag}${dmgTag}`);
       }
     }
@@ -814,7 +815,7 @@ export function ClassCollectionsPanel({
                           {expanded && (
                             <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono font-bold text-rose-200">
                               {expanded}
-                              {entry.damageType ? ` ${entry.damageType}` : ""}
+                              {entry.damageType ? ` ${formatDamageTypePt(entry.damageType)}` : ""}
                             </span>
                           )}
                         </div>
@@ -981,7 +982,7 @@ export function ClassCollectionsPanel({
                   {expandedFormula && (
                     <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono font-bold text-rose-200">
                       {expandedFormula}
-                      {entry.damageType ? ` ${entry.damageType}` : ""}
+                      {entry.damageType ? ` ${formatDamageTypePt(entry.damageType)}` : ""}
                     </span>
                   )}
                   {entry.saveAttribute && (
@@ -1091,7 +1092,7 @@ export function ClassCollectionsPanel({
                             onRollEntry(
                               entry.name,
                               entry.rollFormula ?? "1d6",
-                              `${collection.name}${entry.damageType ? ` (${entry.damageType})` : ""}`,
+                              `${collection.name}${entry.damageType ? ` (${formatDamageTypePt(entry.damageType)})` : ""}`,
                               collection.resourceId,
                             )
                           }
@@ -1213,7 +1214,7 @@ export function ClassCollectionsPanel({
                     onRollEntry(
                       inspecting.entry.name,
                       inspecting.entry.rollFormula ?? "1d6",
-                      `${inspecting.colName}${inspecting.entry.damageType ? ` (${inspecting.entry.damageType})` : ""}`,
+                      `${inspecting.colName}${inspecting.entry.damageType ? ` (${formatDamageTypePt(inspecting.entry.damageType)})` : ""}`,
                       inspecting.resourceId,
                     );
                     setInspecting(null);

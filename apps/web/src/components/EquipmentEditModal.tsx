@@ -13,6 +13,8 @@ import {
   type WeaponCategory,
 } from "@vellum/core";
 import { useMemo, useState } from "react";
+import { EQUIPMENT_TAG_OPTIONS, formatDamageTypePt, formatDefenseKindPt } from "../i18n.js";
+import { MultiSelectChips } from "./MultiSelectChips.js";
 
 interface EquipmentEditModalProps {
   item: EquipmentItem;
@@ -53,7 +55,7 @@ export function EquipmentEditModal({
   const [rarity, setRarity] = useState<ItemRarity>(item.rarity ?? "common");
   const [requiresAttunement, setRequiresAttunement] = useState(Boolean(item.requiresAttunement));
   const [description, setDescription] = useState(item.description ?? "");
-  const [tagsText, setTagsText] = useState((item.tags ?? []).join(", "));
+  const [tags, setTags] = useState<string[]>(item.tags ?? []);
 
   // Damage types list including any custom ones already set on the item
   const allDamageTypes = useMemo(() => {
@@ -159,10 +161,7 @@ export function EquipmentEditModal({
     e.preventDefault();
     if (!name.trim()) return;
 
-    const tags = tagsText
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
+    const cleanTags = tags.map((t) => t.trim().toLowerCase()).filter(Boolean);
 
     const hasEffectContent =
       modifiers.length > 0 ||
@@ -179,7 +178,7 @@ export function EquipmentEditModal({
       rarity,
       requiresAttunement,
       description: description.trim() || undefined,
-      tags,
+      tags: cleanTags,
       grantedSpellIds: grantedSpellIds.length > 0 ? grantedSpellIds : undefined,
       grantedCollectionsActivation:
         item.grantedCollections && item.grantedCollections.length > 0
@@ -395,7 +394,7 @@ export function EquipmentEditModal({
                   >
                     {allDamageTypes.map((dt) => (
                       <option key={dt} value={dt}>
-                        {dt}
+                        {formatDamageTypePt(dt)}
                       </option>
                     ))}
                   </select>
@@ -434,7 +433,7 @@ export function EquipmentEditModal({
                   >
                     {allDamageTypes.map((dt) => (
                       <option key={dt} value={dt}>
-                        {dt}
+                        {formatDamageTypePt(dt)}
                       </option>
                     ))}
                   </select>
@@ -652,7 +651,7 @@ export function EquipmentEditModal({
                     <span className="font-mono text-stone-200">
                       <span className="text-sky-300">{m.target}</span> ({m.phase}):{" "}
                       <strong className="text-amber-300">{m.formula}</strong>
-                      {m.damageType ? ` [${m.damageType}]` : ""}
+                      {m.damageType ? ` [${formatDamageTypePt(m.damageType)}]` : ""}
                     </span>
                     <button
                       type="button"
@@ -714,7 +713,7 @@ export function EquipmentEditModal({
                   <option value="">Mesmo da arma</option>
                   {allDamageTypes.map((dt) => (
                     <option key={dt} value={dt}>
-                      {dt}
+                      {formatDamageTypePt(dt)}
                     </option>
                   ))}
                 </select>
@@ -730,8 +729,7 @@ export function EquipmentEditModal({
                     className="inline-flex items-center gap-1 rounded-lg bg-stone-950 px-2 py-0.5 text-[11px] text-emerald-300"
                   >
                     <span>
-                      {d.kind === "resistance" ? "Res." : d.kind === "immunity" ? "Imun." : "Vuln."}{" "}
-                      {d.damageType}
+                      {formatDefenseKindPt(d.kind)} {formatDamageTypePt(d.damageType)}
                     </span>
                     <button
                       type="button"
@@ -762,7 +760,7 @@ export function EquipmentEditModal({
               >
                 {allDamageTypes.map((dt) => (
                   <option key={dt} value={dt}>
-                    {dt}
+                    {formatDamageTypePt(dt)}
                   </option>
                 ))}
               </select>
@@ -796,18 +794,18 @@ export function EquipmentEditModal({
             </div>
           )}
 
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-              Tags (separadas por vírgula)
+              Tags do Equipamento (opcional)
             </span>
-            <input
-              type="text"
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="Ex.: magico, fogo, arma_de_fogo"
-              className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+            <MultiSelectChips
+              options={EQUIPMENT_TAG_OPTIONS}
+              selected={tags}
+              onChange={setTags}
+              allowCustom
+              customPlaceholder="Adicionar tag extra..."
             />
-          </label>
+          </div>
 
           <label className="flex flex-col gap-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">

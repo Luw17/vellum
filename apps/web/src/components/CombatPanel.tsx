@@ -15,7 +15,9 @@ import {
   runModifierPipeline,
 } from "@vellum/core";
 import { useState } from "react";
+import { COMBAT_TAG_OPTIONS, formatDamageTypePt } from "../i18n.js";
 import { formatSigned } from "../types.js";
+import { MultiSelectChips } from "./MultiSelectChips.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
 
@@ -98,7 +100,7 @@ function summarizeCombatModifiers(effect: Effect): string {
       parts.push(`${m.formula.startsWith("-") ? "" : "+"}${m.formula} Atq`);
     } else if (m.target === "roll:damage") {
       parts.push(
-        `${m.formula.startsWith("-") ? "" : "+"}${m.formula}${m.damageType ? ` ${m.damageType}` : " Dano"}`,
+        `${m.formula.startsWith("-") ? "" : "+"}${m.formula}${m.damageType ? ` ${formatDamageTypePt(m.damageType)}` : " Dano"}`,
       );
     }
   }
@@ -171,7 +173,7 @@ export function CombatPanel({
   const [actDamageFormula, setActDamageFormula] = useState("");
   const [actDamageType, setActDamageType] = useState("slashing");
   const [actDescription, setActDescription] = useState("");
-  const [actTags, setActTags] = useState("");
+  const [actTags, setActTags] = useState<string[]>([]);
 
   const openCreateActionModal = () => {
     setEditingActionId(null);
@@ -184,7 +186,7 @@ export function CombatPanel({
     setActDamageFormula("");
     setActDamageType("slashing");
     setActDescription("");
-    setActTags("");
+    setActTags([]);
     setActionModalOpen(true);
   };
 
@@ -209,7 +211,7 @@ export function CombatPanel({
     setActDamageFormula(action.damageFormula ?? "");
     setActDamageType(action.damageType ?? "slashing");
     setActDescription(action.description ?? "");
-    setActTags((action.tags ?? []).join(", "));
+    setActTags(action.tags ?? []);
     setActionModalOpen(true);
   };
 
@@ -219,10 +221,7 @@ export function CombatPanel({
     const isAttack = actKind === "attack";
     const isSave = actKind === "save";
     const isHeal = actKind === "heal";
-    const parsedTags = actTags
-      .split(",")
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean);
+    const parsedTags = actTags.map((t) => t.trim().toLowerCase()).filter(Boolean);
     const critVal = Number.parseInt(actCritThreshold, 10);
 
     const saved: ActionDefinition = {
@@ -421,10 +420,10 @@ export function CombatPanel({
       ? (action.damageParts ?? [])
           .map((part, idx) => {
             const dt = idx === 0 && damageTypeOverride ? damageTypeOverride : part.damageType;
-            return `${part.formula}${dt ? ` ${dt}` : ""}`;
+            return `${part.formula}${dt ? ` ${formatDamageTypePt(dt)}` : ""}`;
           })
           .join(" + ")
-      : `${action.damageFormula}${primaryType ? ` ${primaryType}` : ""}`;
+      : `${action.damageFormula}${primaryType ? ` ${formatDamageTypePt(primaryType)}` : ""}`;
 
     const tags = new Set(["damage", primaryType, ...action.tags]);
     const extras: string[] = [];
@@ -438,14 +437,14 @@ export function CombatPanel({
         const f = m.formula.trim();
         if (!f) continue;
         const signed = f.startsWith("-") || f.startsWith("+") ? f : `+ ${f}`;
-        extras.push(`${signed}${m.damageType ? ` ${m.damageType}` : ""}`);
+        extras.push(`${signed}${m.damageType ? ` ${formatDamageTypePt(m.damageType)}` : ""}`);
       }
     }
 
     if (extraDmgFormula.trim()) {
       const f = extraDmgFormula.trim();
       const signed = f.startsWith("-") || f.startsWith("+") ? f : `+ ${f}`;
-      extras.push(`${signed} ${extraDmgType}`);
+      extras.push(`${signed} ${formatDamageTypePt(extraDmgType)}`);
     }
     if (situationalDamage.trim()) {
       const f = situationalDamage.trim();
@@ -697,7 +696,7 @@ export function CombatPanel({
                 <option value="">Padrão da arma</option>
                 {damageTypes.map((dt) => (
                   <option key={dt} value={dt}>
-                    {dt}
+                    {formatDamageTypePt(dt)}
                   </option>
                 ))}
               </select>
@@ -725,7 +724,7 @@ export function CombatPanel({
               >
                 {damageTypes.map((dt) => (
                   <option key={dt} value={dt}>
-                    {dt}
+                    {formatDamageTypePt(dt)}
                   </option>
                 ))}
               </select>
@@ -1262,10 +1261,10 @@ export function CombatPanel({
                   >
                     {damageTypes.map((dt) => (
                       <option key={dt} value={dt}>
-                        {dt}
+                        {formatDamageTypePt(dt)}
                       </option>
                     ))}
-                    <option value="healing">healing (Cura)</option>
+                    <option value="healing">Cura</option>
                   </select>
                 </label>
               )}
@@ -1284,18 +1283,18 @@ export function CombatPanel({
               />
             </label>
 
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                Tags (separadas por vírgula, opcional)
+                Tags da Ação (opcional)
               </span>
-              <input
-                type="text"
-                value={actTags}
-                onChange={(e) => setActTags(e.target.value)}
-                placeholder="Ex.: weapon, melee, spell"
-                className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100 placeholder:text-stone-500"
+              <MultiSelectChips
+                options={COMBAT_TAG_OPTIONS}
+                selected={actTags}
+                onChange={setActTags}
+                allowCustom
+                customPlaceholder="Adicionar tag extra..."
               />
-            </label>
+            </div>
 
             <div className="flex items-center justify-between gap-2 border-t border-stone-800 pt-3">
               {editingActionId && onDeleteAction ? (

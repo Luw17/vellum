@@ -1,6 +1,7 @@
 import type { Campaign, CampaignMember, CampaignPermissions } from "@vellum/core";
 import { useState } from "react";
 import type { PatchCampaignPayload } from "../hooks/useCampaigns.js";
+import { formatDamageTypePt } from "../i18n.js";
 import { Tooltip } from "./Tooltip.js";
 import { CrownIcon, InfoIcon, ShieldIcon } from "./VellumIcons.js";
 
@@ -539,9 +540,9 @@ export function CampaignSettingsPanel({
               {campaign.ruleset.damageTypes.map((dt) => (
                 <span
                   key={dt}
-                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 font-mono text-[11px] text-stone-300"
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 text-[11px] font-medium text-stone-300"
                 >
-                  {dt}
+                  {formatDamageTypePt(dt)}
                 </span>
               ))}
             </div>

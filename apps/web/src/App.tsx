@@ -73,6 +73,7 @@ import { LandingHome } from "./components/LandingHome.js";
 import { RollFeedPanel } from "./components/RollFeedPanel.js";
 import { SheetPanel } from "./components/SheetPanel.js";
 import { StatusHeader } from "./components/StatusHeader.js";
+import { formatDamageTypePt } from "./i18n.js";
 
 const ArmorCatalogSection = lazy(() =>
   import("./components/ArmorCatalogSection.js").then((m) => ({ default: m.ArmorCatalogSection })),
@@ -544,7 +545,9 @@ export function App() {
     if (!item.rollFormula || item.quantity <= 0) return;
     handleAdjustInventoryQty(item.id, -1);
     hapticTap();
-    const subtitle = item.damageType ? `Item (${item.damageType})` : "Consumível";
+    const subtitle = item.damageType
+      ? `Item (${formatDamageTypePt(item.damageType)})`
+      : "Consumível";
     if (room.isConnected) {
       room.sendRollRequest({
         characterId: character.id,
@@ -1079,7 +1082,7 @@ export function App() {
       const subtitle =
         spell.actionKind === "heal"
           ? `Cura • ${castTag}`
-          : `Dano (${spell.damageType ?? "mágico"}) • ${castTag}`;
+          : `Dano (${spell.damageType ? formatDamageTypePt(spell.damageType) : "Mágico"}) • ${castTag}`;
       if (room.isConnected) {
         room.sendRollRequest({
           characterId: character.id,
@@ -1217,7 +1220,7 @@ export function App() {
       result,
       healing
         ? `Cura${maxDice ? " • Máx" : ""}`
-        : `Dano (${overrides?.damageTypeOverride || action.damageType || "físico"})${maxDice ? " • Máx" : ""}`,
+        : `Dano (${formatDamageTypePt(overrides?.damageTypeOverride || action.damageType) || "Físico"})${maxDice ? " • Máx" : ""}`,
     );
   };
 
