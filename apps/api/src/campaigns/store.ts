@@ -81,7 +81,29 @@ export class CampaignStore {
     try {
       const raw = readFileSync(path, "utf-8");
       const parsed = JSON.parse(raw) as Record<string, Campaign>;
+      let migrated = false;
       for (const camp of Object.values(parsed)) {
+        const settingsAny = camp.settings as {
+          extraSkills?: Array<{
+            id?: string;
+            name?: string;
+            defaultAttribute?: string;
+            ability?: string;
+          }>;
+        };
+        if (Array.isArray(settingsAny.extraSkills)) {
+          for (const sk of settingsAny.extraSkills) {
+            if (sk?.id && !camp.ruleset.skills.some((s) => s.id === sk.id)) {
+              camp.ruleset.skills.push({
+                id: sk.id,
+                name: sk.name || sk.id,
+                defaultAttribute: (sk.defaultAttribute ?? sk.ability ?? "cha").toLowerCase(),
+              });
+            }
+          }
+          settingsAny.extraSkills = undefined;
+          migrated = true;
+        }
         this.campaigns.set(camp.id, camp);
         this.joinCodeIndex.set(camp.joinCode, camp.id);
         // Ensure linked session room exists in roomStore
@@ -91,6 +113,9 @@ export class CampaignStore {
           room.classCatalog = camp.classCatalog;
           this.roomStore.save();
         }
+      }
+      if (migrated) {
+        this.flush();
       }
     } catch {
       // First run: no campaigns persisted yet
@@ -249,6 +274,7 @@ export class CampaignStore {
             });
           }
         }
+        (camp.settings as { extraSkills?: unknown }).extraSkills = undefined;
       }
       if (input.settings.proficiencyMode) {
         camp.ruleset.proficiencyBonusFormula =
