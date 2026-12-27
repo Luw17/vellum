@@ -22,16 +22,20 @@ import {
   type SpellcastingConfig,
   type ToolProficiencyEntry,
   addCollectionDose,
+  applyCastSpellState,
   applyRaceToCharacter,
   applyRestToClassCollections,
   applyRestToResources,
+  applyRestToSpellEffects,
   catalogSpellToCharacterSpell,
+  clearSpellConcentration,
   collectCharacterActions,
   collectCharacterEffects,
   computeEffectiveCharacter,
   consumeCollectionDose,
   consumeSpellSlot,
   createDemoCharacter,
+  endSpellEffect,
   evaluateFormula,
   fixedHitDieGain,
   getAvailableClassCollections,
@@ -457,15 +461,18 @@ export function App() {
       type,
       effective.variables,
     );
-    updateCharacterAndSync((prev) => ({
-      ...prev,
-      hp: type === "long_rest" ? { ...prev.hp, current: effective.hp.max } : prev.hp,
-      spellcasting: prev.spellcasting
-        ? restoreSpellSlotsOnRest(prev.spellcasting, type)
-        : prev.spellcasting,
-      classCollections: applyRestToClassCollections(prev, effectiveCatalog, type),
-      resources: restResult.resources,
-    }));
+    updateCharacterAndSync((prev) => {
+      const rested = applyRestToSpellEffects(prev, type);
+      return {
+        ...rested,
+        hp: type === "long_rest" ? { ...rested.hp, current: effective.hp.max } : rested.hp,
+        spellcasting: rested.spellcasting
+          ? restoreSpellSlotsOnRest(rested.spellcasting, type)
+          : rested.spellcasting,
+        classCollections: applyRestToClassCollections(rested, effectiveCatalog, type),
+        resources: restResult.resources,
+      };
+    });
 
     if (restResult.recharged.length > 0) {
       const summary = restResult.recharged
@@ -1030,13 +1037,11 @@ export function App() {
   };
 
   const handleClearConcentration = () => {
-    updateCharacterAndSync((prev) => ({
-      ...prev,
-      concentratingOn: undefined,
-      activeEffects: prev.activeEffects.map((e) =>
-        e.duration.type === "concentration" ? { ...e, enabled: false } : e,
-      ),
-    }));
+    updateCharacterAndSync((prev) => clearSpellConcentration(prev));
+  };
+
+  const handleEndSpellEffect = (spell: CharacterSpell) => {
+    updateCharacterAndSync((prev) => endSpellEffect(prev, spell));
   };
 
   const handleCastSpell = (
@@ -1052,35 +1057,7 @@ export function App() {
     const isDamageOnly = options.rollMode === "damage";
 
     if (!isDamageOnly) {
-      updateCharacterAndSync((prev) => {
-        const nextSpellcasting =
-          prev.spellcasting && spell.level > 0 && !options.asRitual
-            ? consumeSpellSlot(prev.spellcasting, options.castLevel, options.usePact)
-            : prev.spellcasting;
-
-        let nextEffects = prev.activeEffects;
-        if (spell.concentration) {
-          nextEffects = nextEffects.map((e) =>
-            e.duration.type === "concentration" ? { ...e, enabled: false } : e,
-          );
-        }
-        if (spell.effect) {
-          const effCopy: Effect = { ...spell.effect, enabled: true };
-          const exists = nextEffects.some((e) => e.id === effCopy.id);
-          nextEffects = exists
-            ? nextEffects.map((e) => (e.id === effCopy.id ? effCopy : e))
-            : [effCopy, ...nextEffects];
-        }
-
-        return {
-          ...prev,
-          spellcasting: nextSpellcasting,
-          concentratingOn: spell.concentration
-            ? { spellId: spell.id, spellName: spell.name }
-            : prev.concentratingOn,
-          activeEffects: nextEffects,
-        };
-      });
+      updateCharacterAndSync((prev) => applyCastSpellState(prev, spell, options));
     }
 
     const castTag =
@@ -2162,6 +2139,7 @@ export function App() {
                     onTogglePrepared={handleToggleSpellPrepared}
                     onUpdateSpell={handleUpdateSpell}
                     onClearConcentration={handleClearConcentration}
+                    onEndSpellEffect={handleEndSpellEffect}
                     onCastSpell={handleCastSpell}
                     onCreateCatalogSpell={spellCatalog.createSpell}
                     onDeleteCatalogSpell={spellCatalog.deleteSpell}

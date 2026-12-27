@@ -14,6 +14,7 @@ import {
   catalogSpellToCharacterSpell,
   computeScaledSpellFormula,
   isGrimoireSpell,
+  isSpellEffectActive,
 } from "@vellum/core";
 import { useState } from "react";
 import type { CreateCustomSpellPayload } from "../hooks/useSpellCatalog.js";
@@ -34,6 +35,7 @@ interface SpellsPanelProps {
   onTogglePrepared: (spellId: string) => void;
   onUpdateSpell: (spell: CharacterSpell) => void;
   onClearConcentration: () => void;
+  onEndSpellEffect?: (spell: CharacterSpell) => void;
   onCastSpell: (
     spell: CharacterSpell,
     options: {
@@ -79,6 +81,7 @@ export function SpellsPanel({
   onTogglePrepared,
   onUpdateSpell,
   onClearConcentration,
+  onEndSpellEffect,
   onCastSpell,
   onCreateCatalogSpell,
   onDeleteCatalogSpell,
@@ -487,6 +490,31 @@ export function SpellsPanel({
                 </button>
               </div>
             )}
+
+            {mySpells
+              .filter(
+                (sp) =>
+                  sp.effect &&
+                  isSpellEffectActive(base.activeEffects, sp) &&
+                  effSc.concentratingOn?.spellId !== sp.id,
+              )
+              .map((sp) => (
+                <div
+                  key={`active-sp-${sp.id}`}
+                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs"
+                >
+                  <span className="font-bold text-emerald-200">✦ {sp.name}</span>
+                  {onEndSpellEffect && (
+                    <button
+                      type="button"
+                      onClick={() => onEndSpellEffect(sp)}
+                      className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/35"
+                    >
+                      Encerrar
+                    </button>
+                  )}
+                </div>
+              ))}
           </div>
 
           <button
@@ -985,6 +1013,21 @@ export function SpellsPanel({
                           </button>
                         )}
 
+                        {spell.effect && isSpellEffectActive(base.activeEffects, spell) && (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-200">
+                            ✦ Ativa
+                            {onEndSpellEffect && (
+                              <button
+                                type="button"
+                                onClick={() => onEndSpellEffect(spell)}
+                                className="ml-1 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] text-emerald-100 hover:bg-emerald-500/40"
+                              >
+                                Encerrar
+                              </button>
+                            )}
+                          </span>
+                        )}
+
                         <button
                           type="button"
                           disabled={
@@ -1008,9 +1051,9 @@ export function SpellsPanel({
                               ? "Lançar + Atq"
                               : spell.actionKind === "heal"
                                 ? "Lançar + Cura"
-                                : spell.actionKind === "buff"
-                                  ? "Lançar + Buff"
-                                  : "Lançar"}
+                                : spell.effect
+                                  ? "Conjurar + Efeito"
+                                  : "Conjurar"}
                         </button>
 
                         {spell.actionKind === "attack" && spell.damageFormula && (

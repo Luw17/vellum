@@ -3,13 +3,19 @@ import {
   type ActionDefinition,
   type BaseCharacter,
   type CatalogSpell,
+  type CharacterSpell,
   type ClassDefinition,
   DND5E_BASE_RULESET,
   type RaceDefinition,
+  applyCastSpellState,
   applyRaceToCharacter,
+  applyRestToSpellEffects,
+  clearSpellConcentration,
   computeEffectiveCharacter,
   createSeededRng,
+  endSpellEffect,
   isHealingAction,
+  isSpellEffectActive,
   resolveClassDice,
   resolveCriticalThreshold,
   rollActionAttack,
@@ -437,5 +443,125 @@ describe("Core Mechanics: requiredSubclassId, roll:critThreshold, maximizeDice &
     // Must roll only 1d10 (no crit doubling)
     expect(res.dice).toHaveLength(1);
     expect(res.dice[0]?.rolls).toHaveLength(1);
+  });
+
+  it("manages spell effect activation, concentration replacement, manual end, and long rest cleanup", () => {
+    const blessSpell: CharacterSpell = {
+      id: "sp-bless",
+      name: "Bênção",
+      level: 1,
+      school: "enchantment",
+      castingTime: "1 ação",
+      range: "9m",
+      duration: "Concentração, até 1 minuto",
+      concentration: true,
+      ritual: false,
+      components: ["V", "S", "M"],
+      actionKind: "buff",
+      tags: ["magia"],
+      effect: {
+        id: "eff-bless",
+        name: "Bênção (+1d4 Atq/Salv)",
+        source: "spell:bless",
+        enabled: true,
+        duration: { type: "scene" }, // Even if registered as "scene", concentration must force "concentration"
+        modifiers: [{ target: "roll:attack", phase: "flat", formula: "1d4" }],
+      },
+    };
+
+    const hasteSpell: CharacterSpell = {
+      id: "sp-haste",
+      name: "Velocidade",
+      level: 3,
+      school: "transmutation",
+      castingTime: "1 ação",
+      range: "9m",
+      duration: "Concentração, até 1 minuto",
+      concentration: true,
+      ritual: false,
+      components: ["V", "S", "M"],
+      actionKind: "buff",
+      tags: ["magia"],
+      effect: {
+        id: "eff-haste",
+        name: "Velocidade (+2 CA)",
+        source: "spell:haste",
+        enabled: true,
+        duration: { type: "concentration" },
+        modifiers: [{ target: "combat:ac", phase: "flat", formula: "2" }],
+      },
+    };
+
+    const mageArmorSpell: CharacterSpell = {
+      id: "sp-mage-armor",
+      name: "Armadura Arcana",
+      level: 1,
+      school: "abjuration",
+      castingTime: "1 ação",
+      range: "Toque",
+      duration: "8 horas",
+      concentration: false,
+      ritual: false,
+      components: ["V", "S", "M"],
+      actionKind: "buff",
+      tags: ["magia"],
+      effect: {
+        id: "eff-mage-armor",
+        name: "Armadura Arcana (CA 13 + DES)",
+        source: "spell:mage-armor",
+        enabled: true,
+        duration: { type: "scene" },
+        modifiers: [{ target: "combat:ac", phase: "flat", formula: "3" }],
+      },
+    };
+
+    const caster: BaseCharacter = {
+      ...makeChar("capuz_vermelho", 5),
+      spellcasting: {
+        ability: "int",
+        slots: [
+          { level: 1, current: 4, max: 4, resetOn: "long_rest" },
+          { level: 3, current: 2, max: 2, resetOn: "long_rest" },
+        ],
+      },
+      activeEffects: [],
+    };
+
+    // 1. Cast Mage Armor (non-concentration) -> consumes 1st slot, activates effect
+    const afterArmor = applyCastSpellState(caster, mageArmorSpell, { castLevel: 1 });
+    expect(afterArmor.spellcasting?.slots.find((s) => s.level === 1)?.current).toBe(3);
+    expect(isSpellEffectActive(afterArmor.activeEffects, mageArmorSpell)).toBe(true);
+    expect(afterArmor.concentratingOn).toBeUndefined();
+
+    // 2. Cast Bless (concentration) -> consumes 1st slot, sets concentration, keeps Mage Armor
+    const afterBless = applyCastSpellState(afterArmor, blessSpell, { castLevel: 1 });
+    expect(afterBless.spellcasting?.slots.find((s) => s.level === 1)?.current).toBe(2);
+    expect(afterBless.concentratingOn?.spellId).toBe("sp-bless");
+    expect(isSpellEffectActive(afterBless.activeEffects, blessSpell)).toBe(true);
+    expect(isSpellEffectActive(afterBless.activeEffects, mageArmorSpell)).toBe(true);
+
+    // 3. Cast Haste (concentration) -> automatically removes Bless effect, keeps Mage Armor!
+    const afterHaste = applyCastSpellState(afterBless, hasteSpell, { castLevel: 3 });
+    expect(afterHaste.concentratingOn?.spellId).toBe("sp-haste");
+    expect(isSpellEffectActive(afterHaste.activeEffects, hasteSpell)).toBe(true);
+    expect(isSpellEffectActive(afterHaste.activeEffects, blessSpell)).toBe(false);
+    expect(isSpellEffectActive(afterHaste.activeEffects, mageArmorSpell)).toBe(true);
+
+    // 4. Clear concentration -> removes Haste, keeps Mage Armor
+    const afterDropConc = clearSpellConcentration(afterHaste);
+    expect(afterDropConc.concentratingOn).toBeUndefined();
+    expect(isSpellEffectActive(afterDropConc.activeEffects, hasteSpell)).toBe(false);
+    expect(isSpellEffectActive(afterDropConc.activeEffects, mageArmorSpell)).toBe(true);
+
+    // 5. Short rest keeps Mage Armor; Long rest clears Mage Armor
+    const afterShort = applyRestToSpellEffects(afterDropConc, "short_rest");
+    expect(isSpellEffectActive(afterShort.activeEffects, mageArmorSpell)).toBe(true);
+
+    const afterLong = applyRestToSpellEffects(afterDropConc, "long_rest");
+    expect(isSpellEffectActive(afterLong.activeEffects, mageArmorSpell)).toBe(false);
+
+    // 6. Manual endSpellEffect removes Mage Armor directly
+    const afterManualEnd = endSpellEffect(afterDropConc, mageArmorSpell);
+    expect(isSpellEffectActive(afterManualEnd.activeEffects, mageArmorSpell)).toBe(false);
   });
 });

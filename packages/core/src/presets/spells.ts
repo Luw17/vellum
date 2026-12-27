@@ -234,6 +234,153 @@ export function restoreSpellSlotsOnRest(
   };
 }
 
+/**
+ * Normalizes a spell's optional Effect before activating it on a character:
+ * - Forces duration.type = "concentration" when `spell.concentration` is true
+ * - Ensures a stable `id`, `source` ("spell:<id>") and safe `modifiers` array
+ */
+export function buildSpellActiveEffect(
+  spell: Pick<CharacterSpell, "id" | "name" | "concentration" | "effect">,
+): Effect | null {
+  if (!spell.effect) return null;
+  const baseDuration = spell.effect.duration ?? {
+    type: spell.concentration ? "concentration" : "scene",
+  };
+  return {
+    ...spell.effect,
+    id: spell.effect.id || `eff-spell-${spell.id}`,
+    name: spell.effect.name || spell.name,
+    source: spell.effect.source?.startsWith("spell:") ? spell.effect.source : `spell:${spell.id}`,
+    enabled: true,
+    duration: spell.concentration ? { ...baseDuration, type: "concentration" } : baseDuration,
+    modifiers: Array.isArray(spell.effect.modifiers) ? spell.effect.modifiers : [],
+    defenses: Array.isArray(spell.effect.defenses) ? spell.effect.defenses : undefined,
+  };
+}
+
+/**
+ * Returns true if the given spell currently has an enabled active effect on the character.
+ */
+export function isSpellEffectActive(
+  activeEffects: Effect[],
+  spell: Pick<CharacterSpell, "id" | "effect">,
+): boolean {
+  if (!spell.effect) return false;
+  const effId = spell.effect.id || `eff-spell-${spell.id}`;
+  const effSource = `spell:${spell.id}`;
+  return activeEffects.some((e) => e.enabled && (e.id === effId || e.source === effSource));
+}
+
+/**
+ * Clears active concentration: removes temporary spell concentration effects and
+ * disables any manual concentration effects.
+ */
+export function clearSpellConcentration(base: BaseCharacter): BaseCharacter {
+  const prevConcSpellId = base.concentratingOn?.spellId;
+  const prevConcSource = prevConcSpellId ? `spell:${prevConcSpellId}` : null;
+
+  const nextEffects: Effect[] = [];
+  for (const eff of base.activeEffects) {
+    const isConcSpellEff =
+      (eff.source.startsWith("spell:") && eff.duration.type === "concentration") ||
+      (prevConcSource !== null && eff.source === prevConcSource);
+    if (isConcSpellEff) {
+      continue;
+    }
+    if (eff.duration.type === "concentration") {
+      nextEffects.push({ ...eff, enabled: false });
+      continue;
+    }
+    nextEffects.push(eff);
+  }
+
+  return {
+    ...base,
+    concentratingOn: undefined,
+    activeEffects: nextEffects,
+  };
+}
+
+/**
+ * Ends a specific spell's active effect manually (and clears concentration if it was the concentrated spell).
+ */
+export function endSpellEffect(
+  base: BaseCharacter,
+  spell: Pick<CharacterSpell, "id" | "effect">,
+): BaseCharacter {
+  const effId = spell.effect?.id || `eff-spell-${spell.id}`;
+  const effSource = `spell:${spell.id}`;
+  const nextEffects = base.activeEffects.filter((e) => e.id !== effId && e.source !== effSource);
+  const clearingConc = base.concentratingOn?.spellId === spell.id;
+  return {
+    ...base,
+    concentratingOn: clearingConc ? undefined : base.concentratingOn,
+    activeEffects: nextEffects,
+  };
+}
+
+/**
+ * Applies the state changes of casting a spell:
+ * - Consumes a spell slot (when level > 0 and not cast as ritual)
+ * - If concentration: ends any previous concentration spell/effect and sets `concentratingOn`
+ * - If the spell defines `effect`: activates it in `activeEffects` (replacing any prior instance)
+ */
+export function applyCastSpellState(
+  base: BaseCharacter,
+  spell: CharacterSpell,
+  options: { castLevel: number; usePact?: boolean; asRitual?: boolean },
+): BaseCharacter {
+  let working = base;
+
+  if (working.spellcasting && spell.level > 0 && !options.asRitual) {
+    working = {
+      ...working,
+      spellcasting: consumeSpellSlot(working.spellcasting, options.castLevel, options.usePact),
+    };
+  }
+
+  if (spell.concentration) {
+    working = clearSpellConcentration(working);
+    working = {
+      ...working,
+      concentratingOn: { spellId: spell.id, spellName: spell.name },
+    };
+  }
+
+  const activeEff = buildSpellActiveEffect(spell);
+  if (activeEff) {
+    const exists = working.activeEffects.some((e) => e.id === activeEff.id);
+    const nextEffects = exists
+      ? working.activeEffects.map((e) => (e.id === activeEff.id ? activeEff : e))
+      : [activeEff, ...working.activeEffects];
+    working = {
+      ...working,
+      activeEffects: nextEffects,
+    };
+  }
+
+  return working;
+}
+
+/**
+ * Clears temporary spell effects and concentration on a Long Rest
+ * (non-concentration spells like Mage Armor last until ended manually or Long Rest).
+ */
+export function applyRestToSpellEffects(
+  base: BaseCharacter,
+  restType: "short_rest" | "long_rest",
+): BaseCharacter {
+  if (restType !== "long_rest") return base;
+  const clearedConc = clearSpellConcentration(base);
+  const nextEffects = clearedConc.activeEffects.filter(
+    (e) => !(e.source.startsWith("spell:") && e.duration.type !== "permanent"),
+  );
+  return {
+    ...clearedConc,
+    activeEffects: nextEffects,
+  };
+}
+
 export interface RollSpellOptions {
   castLevel?: number;
   isCritical?: boolean;
