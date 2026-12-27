@@ -36,6 +36,7 @@ import {
   fixedHitDieGain,
   getAvailableClassCollections,
   getAvailableRollTables,
+  isHealingAction,
   restoreSpellSlotsOnRest,
   rollActionAttack,
   rollActionDamage,
@@ -1203,10 +1204,11 @@ export function App() {
 
   const handleRollDamage = (action: ActionDefinition, overrides?: DamageRollOverrides) => {
     hapticTap();
-    const mult = critMultiplier;
-    const isCrit = mult > 1;
+    const healing = isHealingAction(action);
+    const isCrit = !healing && critMultiplier > 1;
+    const mult = isCrit ? critMultiplier : 1;
     const maxDice = maximizeDice;
-    setCritMultiplier(1);
+    if (isCrit) setCritMultiplier(1);
     setMaximizeDice(false);
     if (room.isConnected) {
       room.sendRollRequest({
@@ -1217,8 +1219,8 @@ export function App() {
         criticalDiceMultiplier: isCrit ? mult : undefined,
         maximizeDice: maxDice || undefined,
         hidden: isGmInSession && hiddenRollMode,
-        damageTypeOverride: overrides?.damageTypeOverride,
-        extraDamageParts: overrides?.extraParts,
+        damageTypeOverride: healing ? undefined : overrides?.damageTypeOverride,
+        extraDamageParts: healing ? undefined : overrides?.extraParts,
         situational: situationalDamage.trim() ? { formula: situationalDamage.trim() } : undefined,
       });
       return;
@@ -1229,14 +1231,16 @@ export function App() {
       isCritical: isCrit,
       criticalDiceMultiplier: isCrit ? mult : undefined,
       maximizeDice: maxDice || undefined,
-      damageTypeOverride: overrides?.damageTypeOverride,
-      extraParts: overrides?.extraParts,
+      damageTypeOverride: healing ? undefined : overrides?.damageTypeOverride,
+      extraParts: healing ? undefined : overrides?.extraParts,
       situational: situationalDamage.trim() ? { formula: situationalDamage.trim() } : undefined,
     });
     pushLocalRoll(
       action.name,
       result,
-      `Dano (${overrides?.damageTypeOverride || action.damageType || "físico"})${maxDice ? " • Máx" : ""}`,
+      healing
+        ? `Cura${maxDice ? " • Máx" : ""}`
+        : `Dano (${overrides?.damageTypeOverride || action.damageType || "físico"})${maxDice ? " • Máx" : ""}`,
     );
   };
 
@@ -2012,6 +2016,7 @@ export function App() {
                   <CombatPanel
                     effective={effective}
                     actions={combatActions}
+                    editableActionIds={new Set((character.actions ?? []).map((a) => a.id))}
                     equipment={character.equipment}
                     activeEffects={character.activeEffects}
                     allEffects={allEffects}
@@ -2031,6 +2036,24 @@ export function App() {
                     onToggleFeat={handleToggleFeat}
                     onRollAttack={handleRollAttack}
                     onRollDamage={handleRollDamage}
+                    onSaveAction={(saved) =>
+                      updateCharacterAndSync((prev) => {
+                        const list = prev.actions ?? [];
+                        const exists = list.some((a) => a.id === saved.id);
+                        return {
+                          ...prev,
+                          actions: exists
+                            ? list.map((a) => (a.id === saved.id ? saved : a))
+                            : [...list, saved],
+                        };
+                      })
+                    }
+                    onDeleteAction={(actionId) =>
+                      updateCharacterAndSync((prev) => ({
+                        ...prev,
+                        actions: (prev.actions ?? []).filter((a) => a.id !== actionId),
+                      }))
+                    }
                     onRollInitiative={handleRollInitiative}
                     onRollSkill={handleRollSkill}
                     onToggleResourcePip={handleToggleResourcePip}

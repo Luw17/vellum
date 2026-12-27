@@ -530,6 +530,18 @@ export function rollActionAttack(
   });
 }
 
+/**
+ * Returns true if the action represents healing (kind: "heal", damageType: "healing",
+ * or all structured damageParts have damageType "healing").
+ */
+export function isHealingAction(action: ActionDefinition): boolean {
+  if (action.kind === "heal") return true;
+  if (action.damageParts && action.damageParts.length > 0) {
+    return action.damageParts.every((p) => p.damageType.toLowerCase() === "healing");
+  }
+  return action.damageType?.toLowerCase() === "healing";
+}
+
 export function rollActionDamage(
   effective: EffectiveCharacter,
   base: BaseCharacter,
@@ -549,33 +561,36 @@ export function rollActionDamage(
   if (!action.damageFormula && (!action.damageParts || action.damageParts.length === 0)) {
     throw new Error(`Action "${action.name}" does not define a damageFormula`);
   }
-  const effects = collectCharacterEffects(base, options.classCatalog);
+  const healing = isHealingAction(action);
+  const effects = healing ? [] : collectCharacterEffects(base, options.classCatalog);
   const hasStructured = Boolean(action.damageParts && action.damageParts.length > 0);
   const primaryFormula = hasStructured
     ? (action.damageParts?.[0]?.formula ?? action.damageFormula ?? "1d4")
     : (action.damageFormula ?? "1d4");
-  const primaryType = hasStructured
-    ? (action.damageParts?.[0]?.damageType ?? action.damageType ?? "bludgeoning")
-    : (action.damageType ?? "bludgeoning");
+  const primaryType = healing
+    ? "healing"
+    : hasStructured
+      ? (action.damageParts?.[0]?.damageType ?? action.damageType ?? "bludgeoning")
+      : (action.damageType ?? "bludgeoning");
   const combinedExtras: DamagePart[] = [
     ...(hasStructured ? (action.damageParts?.slice(1) ?? []) : []),
-    ...(options.extraParts ?? []),
+    ...(healing ? [] : (options.extraParts ?? [])),
   ];
 
   return rollDamage({
-    label: `${action.name} (Dano)`,
+    label: healing ? `${action.name} (Cura)` : `${action.name} (Dano)`,
     baseFormula: primaryFormula,
     damageType: primaryType,
-    damageTypeOverride: options.damageTypeOverride,
+    damageTypeOverride: healing ? undefined : options.damageTypeOverride,
     extraParts: combinedExtras.length > 0 ? combinedExtras : undefined,
     tags: action.tags,
     effects,
     context: effective.variables,
     diceVars: effective.diceVars,
-    isCritical: options.isCritical,
-    criticalDiceMultiplier: options.criticalDiceMultiplier,
+    isCritical: healing ? false : options.isCritical,
+    criticalDiceMultiplier: healing ? 1 : options.criticalDiceMultiplier,
     maximizeDice: options.maximizeDice,
-    targetDefense: options.targetDefense,
+    targetDefense: healing ? undefined : options.targetDefense,
     situational: options.situational,
     rng: options.rng,
   });

@@ -9,6 +9,7 @@ import {
   applyRaceToCharacter,
   computeEffectiveCharacter,
   createSeededRng,
+  isHealingAction,
   resolveClassDice,
   resolveCriticalThreshold,
   rollActionAttack,
@@ -387,5 +388,54 @@ describe("Core Mechanics: requiredSubclassId, roll:critThreshold, maximizeDice &
     expect(effective.attributes.cha?.score).toBe(12);
     expect(effective.attributes.dex?.score).toBe(15);
     expect(effective.attributes.con?.score).toBe(17);
+  });
+
+  it("identifies healing actions and rolls healing without offensive damage buffs or crit doubling", () => {
+    const healAction: ActionDefinition = {
+      id: "act-second-wind",
+      name: "Retomar o Fôlego",
+      kind: "heal",
+      tags: ["heal"],
+      damageFormula: "1d10 + 6",
+      damageType: "healing",
+    };
+    expect(isHealingAction(healAction)).toBe(true);
+
+    const charWithRage: BaseCharacter = {
+      ...makeChar("capuz_vermelho", 6),
+      activeEffects: [
+        {
+          id: "eff-rage",
+          name: "Fúria (+2 Dano)",
+          source: "class:barbarian",
+          enabled: true,
+          duration: { type: "permanent" },
+          modifiers: [{ target: "roll:damage", phase: "flat", formula: "2" }],
+        },
+        {
+          id: "eff-sharpshooter",
+          name: "Sharpshooter (+10)",
+          source: "feat:sharpshooter",
+          enabled: true,
+          duration: { type: "permanent" },
+          modifiers: [{ target: "roll:damage", phase: "flat", formula: "10" }],
+        },
+      ],
+    };
+    const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, charWithRage);
+    const res = rollActionDamage(effective, charWithRage, healAction, {
+      isCritical: true,
+      criticalDiceMultiplier: 2,
+      rng: createSeededRng(10),
+    });
+
+    expect(res.steps[0]?.label).toContain("Retomar o Fôlego (Cura)");
+    expect(res.damageBreakdown?.[0]?.damageType).toBe("healing");
+    expect(
+      res.steps.some((s) => s.label.includes("Fúria") || s.label.includes("Sharpshooter")),
+    ).toBe(false);
+    // Must roll only 1d10 (no crit doubling)
+    expect(res.dice).toHaveLength(1);
+    expect(res.dice[0]?.rolls).toHaveLength(1);
   });
 });

@@ -15,6 +15,7 @@ import {
   createNpcCharacter,
   evaluateEffectHooks,
   evaluateFormula,
+  isHealingAction,
   rollActionAttack,
   rollActionDamage,
   rollD20,
@@ -724,14 +725,17 @@ export class RoomHub {
               return;
             }
             title = action.name;
-            subtitle = `Dano (${msg.damageTypeOverride || action.damageType || "físico"})`;
+            const healing = isHealingAction(action);
+            subtitle = healing
+              ? `Cura${msg.maximizeDice ? " • Máx" : ""}`
+              : `Dano (${msg.damageTypeOverride || action.damageType || "físico"})${msg.maximizeDice ? " • Máx" : ""}`;
             result = rollActionDamage(effective, character, action, {
               classCatalog: mergedCatalog,
-              isCritical: msg.isCritical,
-              criticalDiceMultiplier: msg.criticalDiceMultiplier,
+              isCritical: healing ? false : msg.isCritical,
+              criticalDiceMultiplier: healing ? 1 : msg.criticalDiceMultiplier,
               maximizeDice: msg.maximizeDice,
-              damageTypeOverride: msg.damageTypeOverride,
-              extraParts: msg.extraDamageParts,
+              damageTypeOverride: healing ? undefined : msg.damageTypeOverride,
+              extraParts: healing ? undefined : msg.extraDamageParts,
               situational: msg.situational,
             });
           } else if (msg.kind === "spell_attack") {

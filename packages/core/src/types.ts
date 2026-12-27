@@ -380,13 +380,19 @@ export interface DamageBreakdownEntry {
   label?: string;
 }
 
+export type ActionKind = "attack" | "save" | "heal" | "utility" | "damage" | "check";
+
 export interface ActionDefinition {
   id: string;
   name: string;
-  kind: "attack" | "damage" | "check";
+  kind: ActionKind;
   tags: string[];
   attackBonusFormula?: string;
   criticalThreshold?: number;
+  /** Saving throw attribute for kind: "save" (e.g. "dex", "str", "con", "wis") */
+  saveAttribute?: string;
+  /** Saving throw DC formula for kind: "save" (e.g. "8 + @pb + @str.mod" or "16") */
+  saveDcFormula?: string;
   damageFormula?: string;
   damageType?: string;
   /** Optional structured damage parts by type (enables per-type damage breakdown on rolls) */

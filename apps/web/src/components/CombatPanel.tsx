@@ -1,5 +1,6 @@
 import {
   type ActionDefinition,
+  type ActionKind,
   type AdvantageMode,
   type CharacterFeat,
   type DamagePart,
@@ -9,6 +10,7 @@ import {
   type ResourceResetRule,
   type ResourceState,
   evaluateFormula,
+  isHealingAction,
   resolveCriticalThreshold,
   runModifierPipeline,
 } from "@vellum/core";
@@ -16,6 +18,22 @@ import { useState } from "react";
 import { formatSigned } from "../types.js";
 import { Tooltip } from "./Tooltip.js";
 import { InfoIcon } from "./VellumIcons.js";
+
+const SAVE_ATTR_LABELS: Record<string, string> = {
+  str: "FOR",
+  dex: "DES",
+  con: "CON",
+  int: "INT",
+  wis: "SAB",
+  cha: "CAR",
+};
+
+const ACTION_KIND_OPTIONS: Array<{ value: ActionKind; label: string }> = [
+  { value: "attack", label: "Ataque" },
+  { value: "save", label: "Salvaguarda (CD)" },
+  { value: "heal", label: "Cura" },
+  { value: "utility", label: "Utilidade / Passiva" },
+];
 
 export interface DamageRollOverrides {
   damageTypeOverride?: string;
@@ -25,6 +43,7 @@ export interface DamageRollOverrides {
 interface CombatPanelProps {
   effective: EffectiveCharacter;
   actions: ActionDefinition[];
+  editableActionIds?: Set<string>;
   equipment?: EquipmentItem[];
   activeEffects?: Effect[];
   allEffects?: Effect[];
@@ -44,6 +63,8 @@ interface CombatPanelProps {
   onToggleFeat?: (featId: string) => void;
   onRollAttack: (action: ActionDefinition) => void;
   onRollDamage: (action: ActionDefinition, overrides?: DamageRollOverrides) => void;
+  onSaveAction?: (action: ActionDefinition) => void;
+  onDeleteAction?: (actionId: string) => void;
   onRollInitiative: () => void;
   onRollSkill: (skillId: string) => void;
   onToggleResourcePip: (resourceId: string, nextCurrent: number) => void;
@@ -87,6 +108,7 @@ function summarizeCombatModifiers(effect: Effect): string {
 export function CombatPanel({
   effective,
   actions,
+  editableActionIds,
   equipment = [],
   activeEffects = [],
   allEffects = [],
@@ -121,6 +143,8 @@ export function CombatPanel({
   onToggleFeat,
   onRollAttack,
   onRollDamage,
+  onSaveAction,
+  onDeleteAction,
   onRollInitiative,
   onRollSkill,
   onToggleResourcePip,
@@ -134,6 +158,94 @@ export function CombatPanel({
   const [resDawn, setResDawn] = useState("");
   const [resDesc, setResDesc] = useState("");
   const [resCounter, setResCounter] = useState(false);
+
+  // Create/Edit Action Modal state
+  const [actionModalOpen, setActionModalOpen] = useState(false);
+  const [editingActionId, setEditingActionId] = useState<string | null>(null);
+  const [actName, setActName] = useState("");
+  const [actKind, setActKind] = useState<ActionKind>("attack");
+  const [actAttackBonus, setActAttackBonus] = useState("@str.mod + @pb");
+  const [actCritThreshold, setActCritThreshold] = useState("20");
+  const [actSaveAttr, setActSaveAttr] = useState("dex");
+  const [actSaveDc, setActSaveDc] = useState("8 + @pb + @str.mod");
+  const [actDamageFormula, setActDamageFormula] = useState("");
+  const [actDamageType, setActDamageType] = useState("slashing");
+  const [actDescription, setActDescription] = useState("");
+  const [actTags, setActTags] = useState("");
+
+  const openCreateActionModal = () => {
+    setEditingActionId(null);
+    setActName("");
+    setActKind("attack");
+    setActAttackBonus("@str.mod + @pb");
+    setActCritThreshold("20");
+    setActSaveAttr("dex");
+    setActSaveDc("8 + @pb + @str.mod");
+    setActDamageFormula("");
+    setActDamageType("slashing");
+    setActDescription("");
+    setActTags("");
+    setActionModalOpen(true);
+  };
+
+  const openEditActionModal = (action: ActionDefinition) => {
+    setEditingActionId(action.id);
+    setActName(action.name);
+    const normalizedKind: ActionKind =
+      action.kind === "damage" || action.kind === "check"
+        ? isHealingAction(action)
+          ? "heal"
+          : action.saveDcFormula || action.saveAttribute
+            ? "save"
+            : action.attackBonusFormula?.trim()
+              ? "attack"
+              : "utility"
+        : action.kind;
+    setActKind(normalizedKind);
+    setActAttackBonus(action.attackBonusFormula ?? "");
+    setActCritThreshold(String(action.criticalThreshold ?? 20));
+    setActSaveAttr(action.saveAttribute ?? "dex");
+    setActSaveDc(action.saveDcFormula ?? "");
+    setActDamageFormula(action.damageFormula ?? "");
+    setActDamageType(action.damageType ?? "slashing");
+    setActDescription(action.description ?? "");
+    setActTags((action.tags ?? []).join(", "));
+    setActionModalOpen(true);
+  };
+
+  const handleSubmitActionModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actName.trim() || !onSaveAction) return;
+    const isAttack = actKind === "attack";
+    const isSave = actKind === "save";
+    const isHeal = actKind === "heal";
+    const parsedTags = actTags
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    const critVal = Number.parseInt(actCritThreshold, 10);
+
+    const saved: ActionDefinition = {
+      id: editingActionId ?? `act-${Date.now().toString(36)}`,
+      name: actName.trim(),
+      kind: actKind,
+      tags: parsedTags.length > 0 ? parsedTags : [actKind],
+      attackBonusFormula: isAttack ? actAttackBonus.trim() : undefined,
+      criticalThreshold:
+        isAttack && !Number.isNaN(critVal) && critVal >= 1 && critVal < 20 ? critVal : undefined,
+      saveAttribute: isSave ? actSaveAttr : undefined,
+      saveDcFormula: isSave && actSaveDc.trim() ? actSaveDc.trim() : undefined,
+      damageFormula: actDamageFormula.trim() || undefined,
+      damageType: actDamageFormula.trim()
+        ? isHeal
+          ? "healing"
+          : actDamageType || "bludgeoning"
+        : undefined,
+      description: actDescription.trim() || undefined,
+    };
+    onSaveAction(saved);
+    setActionModalOpen(false);
+  };
 
   // Quick elemental override & extra typed damage rider (e.g. Energy Ammo Box, Sneak Attack, Poison)
   const [damageTypeOverride, setDamageTypeOverride] = useState("");
@@ -186,8 +298,63 @@ export function CombatPanel({
     }
   }
 
+  const actionHasAttack = (action: ActionDefinition): boolean => {
+    if (action.attackBonusFormula && action.attackBonusFormula.trim().length > 0) {
+      return true;
+    }
+    // If kind is "attack" and attackBonusFormula was omitted (legacy), keep attack roll enabled.
+    // If attackBonusFormula is explicitly "" (cleared in modal), disable attack roll.
+    return action.kind === "attack" && action.attackBonusFormula === undefined;
+  };
+
+  const formatSaveBadge = (action: ActionDefinition): string | null => {
+    if (action.kind !== "save" && !action.saveDcFormula && !action.saveAttribute) {
+      return null;
+    }
+    const attrShort = action.saveAttribute
+      ? (SAVE_ATTR_LABELS[action.saveAttribute.toLowerCase()] ?? action.saveAttribute.toUpperCase())
+      : "";
+    let dcText = "";
+    if (action.saveDcFormula?.trim()) {
+      try {
+        const val = Math.floor(
+          evaluateFormula(action.saveDcFormula, {
+            context: effective.variables,
+            diceVars: effective.diceVars,
+          }).total,
+        );
+        dcText = `CD ${val}`;
+      } catch {
+        dcText = `CD ${action.saveDcFormula.trim()}`;
+      }
+    }
+    if (attrShort && dcText) return `${attrShort} ${dcText}`;
+    if (dcText) return dcText;
+    if (attrShort) return `Salv. ${attrShort}`;
+    return null;
+  };
+
+  const formatButtonFormula = (action: ActionDefinition): string => {
+    const raw =
+      action.damageParts && action.damageParts.length > 0
+        ? action.damageParts.map((p) => p.formula.trim()).join(" + ")
+        : (action.damageFormula ?? "").trim();
+    if (!raw) return "";
+    // Resolve known @variables / @diceVars inline so buttons show clean readable formulas like "4d8 + 5"
+    return raw.replace(/@([a-zA-Z0-9_.]+)/g, (match, key: string) => {
+      if (effective.diceVars && key in effective.diceVars) {
+        return effective.diceVars[key] ?? match;
+      }
+      if (key in effective.variables) {
+        const val = effective.variables[key];
+        return typeof val === "number" ? String(Math.floor(val)) : match;
+      }
+      return match;
+    });
+  };
+
   const previewAttackBonus = (action: ActionDefinition): { label: string; hasBonus: boolean } => {
-    if (!action.attackBonusFormula) return { label: "+0", hasBonus: false };
+    if (!action.attackBonusFormula?.trim()) return { label: "+0", hasBonus: false };
     try {
       const tags = Array.from(new Set(["attack", ...action.tags]));
       const baseVal = Math.floor(
@@ -235,6 +402,17 @@ export function CombatPanel({
     const hasStructured = Boolean(action.damageParts && action.damageParts.length > 0);
     if (!action.damageFormula && !hasStructured) return "";
 
+    const healing = isHealingAction(action);
+    if (healing) {
+      const baseHeal = formatButtonFormula(action);
+      const sit = situationalDamage.trim();
+      if (sit) {
+        const signed = sit.startsWith("-") || sit.startsWith("+") ? sit : `+ ${sit}`;
+        return `${baseHeal} ${signed} cura`;
+      }
+      return `${baseHeal} cura`;
+    }
+
     const primaryType =
       damageTypeOverride ||
       (hasStructured ? action.damageParts?.[0]?.damageType : action.damageType) ||
@@ -253,7 +431,7 @@ export function CombatPanel({
 
     for (const eff of allEffects) {
       if (!eff.enabled) continue;
-      for (const m of eff.modifiers) {
+      for (const m of eff.modifiers ?? []) {
         if (m.target !== "roll:damage") continue;
         if (m.requireTags?.some((t) => !tags.has(t))) continue;
         if (m.excludeTags?.some((t) => tags.has(t))) continue;
@@ -276,6 +454,147 @@ export function CombatPanel({
     }
 
     return extras.length > 0 ? `${baseStr} ${extras.join(" ")}` : baseStr;
+  };
+
+  const renderActionRow = (action: ActionDefinition, displayName: string, compact = false) => {
+    const hasAtk = actionHasAttack(action);
+    const saveBadge = !hasAtk ? formatSaveBadge(action) : null;
+    const healing = isHealingAction(action);
+    const hasRollFormula = Boolean(
+      action.damageFormula?.trim() || (action.damageParts && action.damageParts.length > 0),
+    );
+    const atkPreview = hasAtk ? previewAttackBonus(action) : null;
+    const effCrit = hasAtk
+      ? resolveCriticalThreshold(
+          action.criticalThreshold ?? 20,
+          allEffects,
+          Array.from(new Set(["attack", ...action.tags])),
+          effective.variables,
+        )
+      : 20;
+    const canEdit = Boolean(onSaveAction && editableActionIds?.has(action.id));
+    const summaryText = previewDamageSummary(action);
+    const btnFormula = hasRollFormula ? formatButtonFormula(action) : "";
+
+    const leftContent = (
+      <>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`${compact ? "text-xs" : "text-sm"} font-bold text-stone-100`}>
+            {displayName}
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {hasAtk && atkPreview && (
+              <span
+                className={`rounded-lg px-2 py-0.5 font-mono ${compact ? "text-xs" : "text-sm"} font-bold ${
+                  atkPreview.hasBonus
+                    ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                    : "bg-amber-500/15 text-amber-300"
+                }`}
+              >
+                {atkPreview.label}
+              </span>
+            )}
+            {saveBadge && (
+              <span
+                className={`rounded-lg bg-sky-500/15 px-2 py-0.5 font-mono ${compact ? "text-[11px]" : "text-xs"} font-bold text-sky-300 ring-1 ring-sky-500/35`}
+              >
+                {saveBadge}
+              </span>
+            )}
+            {!hasAtk && !saveBadge && action.kind === "utility" && !healing && (
+              <span className="rounded-lg bg-stone-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                Passiva
+              </span>
+            )}
+          </div>
+        </div>
+        {(summaryText || effCrit < 20 || action.description) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
+            {summaryText && <span>{summaryText}</span>}
+            {!summaryText && action.description && (
+              <span className="line-clamp-2 text-stone-400">{action.description}</span>
+            )}
+            {effCrit < 20 && (
+              <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
+                Crit {effCrit}–20
+              </span>
+            )}
+          </div>
+        )}
+      </>
+    );
+
+    return (
+      <div
+        key={action.id}
+        className={
+          compact
+            ? "flex items-stretch gap-2"
+            : "flex items-stretch gap-2 rounded-2xl border border-stone-800 bg-stone-900/80 p-2.5"
+        }
+      >
+        {hasAtk ? (
+          <button
+            type="button"
+            onClick={() => onRollAttack(action)}
+            className={`flex flex-1 flex-col justify-center rounded-xl ${
+              compact ? "bg-stone-950/80 px-3 py-2" : "bg-stone-950/70 px-3 py-2.5"
+            } text-left transition active:scale-[0.99] hover:bg-stone-800/80`}
+          >
+            {leftContent}
+          </button>
+        ) : (
+          <div
+            className={`flex flex-1 flex-col justify-center rounded-xl ${
+              compact ? "bg-stone-950/70 px-3 py-2" : "bg-stone-950/60 px-3 py-2.5"
+            } text-left`}
+          >
+            {leftContent}
+          </div>
+        )}
+
+        {hasRollFormula && (
+          <button
+            type="button"
+            onClick={() => onRollDamage(action, healing ? undefined : buildDamageOverrides())}
+            className={`flex min-w-[5.5rem] shrink-0 flex-col items-center justify-center rounded-xl border px-2.5 py-1.5 text-xs font-bold transition active:scale-[0.97] ${
+              healing
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                : critDamageMode
+                  ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                  : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+            }`}
+          >
+            <span className="text-[10px] uppercase tracking-wider opacity-85">
+              {healing
+                ? maximizeDice
+                  ? "Cura Máx"
+                  : "Cura"
+                : maximizeDice
+                  ? critDamageMode
+                    ? `Máx ${critMultiplier}×`
+                    : "Máx"
+                  : critDamageMode
+                    ? `Crit ${critMultiplier}×`
+                    : "Dano"}
+            </span>
+            <span className="mt-0.5 whitespace-nowrap font-mono text-xs">{btnFormula}</span>
+          </button>
+        )}
+
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => openEditActionModal(action)}
+            title="Editar ação"
+            aria-label={`Editar ${action.name}`}
+            className="flex w-8 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-950/70 text-xs text-stone-400 transition hover:border-stone-600 hover:text-amber-300"
+          >
+            ✎
+          </button>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -519,79 +838,21 @@ export function CombatPanel({
               >
                 {maximizeDice ? "⚡ Dados Máx ON" : "⚡ Máx"}
               </button>
+              {onSaveAction && (
+                <button
+                  type="button"
+                  onClick={openCreateActionModal}
+                  className="rounded-full bg-stone-800 px-2.5 py-1 text-[11px] font-bold text-amber-300 transition hover:bg-stone-700"
+                >
+                  + Nova Ação
+                </button>
+              )}
             </div>
           </div>
 
           {groupedActions.map((grp) =>
             grp.items.length === 1 && grp.items[0] ? (
-              (() => {
-                const action = grp.items[0].action;
-                const atkPreview = previewAttackBonus(action);
-                const effCrit = resolveCriticalThreshold(
-                  action.criticalThreshold ?? 20,
-                  allEffects,
-                  Array.from(new Set(["attack", ...action.tags])),
-                  effective.variables,
-                );
-                return (
-                  <div
-                    key={action.id}
-                    className="flex items-stretch gap-2 rounded-2xl border border-stone-800 bg-stone-900/80 p-2.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onRollAttack(action)}
-                      className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/70 px-3 py-2.5 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-stone-100">{action.name}</span>
-                        <span
-                          className={`rounded-lg px-2 py-0.5 font-mono text-sm font-bold ${
-                            atkPreview.hasBonus
-                              ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                              : "bg-amber-500/15 text-amber-300"
-                          }`}
-                        >
-                          {atkPreview.label}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
-                        <span>{previewDamageSummary(action)}</span>
-                        {effCrit < 20 && (
-                          <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
-                            Crit {effCrit}–20
-                          </span>
-                        )}
-                      </div>
-                    </button>
-
-                    {action.damageFormula && (
-                      <button
-                        type="button"
-                        onClick={() => onRollDamage(action, buildDamageOverrides())}
-                        className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
-                          critDamageMode
-                            ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-                            : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
-                        }`}
-                      >
-                        <span className="text-[10px] uppercase tracking-wider opacity-80">
-                          {maximizeDice
-                            ? critDamageMode
-                              ? `Máx ${critMultiplier}×`
-                              : "Máx"
-                            : critDamageMode
-                              ? `Crit ${critMultiplier}×`
-                              : "Dano"}
-                        </span>
-                        <span className="mt-0.5 font-mono text-xs">
-                          {action.damageFormula.split(" ")[0]}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })()
+              renderActionRow(grp.items[0].action, grp.items[0].action.name, false)
             ) : (
               <div
                 key={grp.groupName}
@@ -606,58 +867,7 @@ export function CombatPanel({
                   </span>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  {grp.items.map(({ action, variant }) => {
-                    const atkPreview = previewAttackBonus(action);
-                    return (
-                      <div key={action.id} className="flex items-stretch gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onRollAttack(action)}
-                          className="flex flex-1 flex-col justify-center rounded-xl bg-stone-950/80 px-3 py-2 text-left transition active:scale-[0.99] hover:bg-stone-800/80"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-stone-100">{variant}</span>
-                            <span
-                              className={`rounded-lg px-2 py-0.5 font-mono text-xs font-bold ${
-                                atkPreview.hasBonus
-                                  ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                                  : "bg-amber-500/15 text-amber-300"
-                              }`}
-                            >
-                              {atkPreview.label}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400">
-                            <span>{previewDamageSummary(action)}</span>
-                            {action.criticalThreshold && action.criticalThreshold < 20 && (
-                              <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-amber-300">
-                                Crit {action.criticalThreshold}–20
-                              </span>
-                            )}
-                          </div>
-                        </button>
-
-                        {action.damageFormula && (
-                          <button
-                            type="button"
-                            onClick={() => onRollDamage(action, buildDamageOverrides())}
-                            className={`flex w-20 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-bold transition active:scale-[0.97] ${
-                              critDamageMode
-                                ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-                                : "border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
-                            }`}
-                          >
-                            <span className="text-[10px] uppercase tracking-wider opacity-80">
-                              {critDamageMode ? "Crit" : "Dano"}
-                            </span>
-                            <span className="mt-0.5 font-mono text-xs">
-                              {action.damageFormula.split(" ")[0]}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {grp.items.map(({ action, variant }) => renderActionRow(action, variant, true))}
                 </div>
               </div>
             ),
@@ -892,6 +1102,235 @@ export function CombatPanel({
           </div>
         </div>
       </div>
+
+      {/* Modal de Criar / Editar Ação */}
+      {actionModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setActionModalOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setActionModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleSubmitActionModal}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="flex w-full max-w-lg flex-col gap-3.5 rounded-2xl border border-stone-700 bg-stone-950 p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display text-base font-bold text-amber-300">
+                  {editingActionId ? "Editar Ação" : "Nova Ação de Combate"}
+                </h3>
+                <p className="mt-0.5 text-xs text-stone-400">
+                  Configure ataques, salvaguardas (CD), curas ou habilidades utilitárias/passivas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionModalOpen(false)}
+                className="rounded-lg px-2 py-1 text-sm text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Nome da Ação *
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={actName}
+                  onChange={(e) => setActName(e.target.value)}
+                  placeholder="Ex.: Retomar o Fôlego, Sopro de Fogo..."
+                  className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Tipo de Ação
+                </span>
+                <select
+                  value={actKind}
+                  onChange={(e) => setActKind(e.target.value as ActionKind)}
+                  className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100"
+                >
+                  {ACTION_KIND_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {actKind === "attack" && (
+              <div className="grid grid-cols-3 gap-2.5">
+                <label className="col-span-2 flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Bônus de Ataque (vazio = sem acerto)
+                  </span>
+                  <input
+                    type="text"
+                    value={actAttackBonus}
+                    onChange={(e) => setActAttackBonus(e.target.value)}
+                    placeholder="Ex.: @str.mod + @pb"
+                    className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100 placeholder:text-stone-500"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Crítico
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={actCritThreshold}
+                    onChange={(e) => setActCritThreshold(e.target.value)}
+                    className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100"
+                  />
+                </label>
+              </div>
+            )}
+
+            {actKind === "save" && (
+              <div className="grid grid-cols-3 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Salvaguarda
+                  </span>
+                  <select
+                    value={actSaveAttr}
+                    onChange={(e) => setActSaveAttr(e.target.value)}
+                    className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100"
+                  >
+                    {Object.entries(SAVE_ATTR_LABELS).map(([k, lbl]) => (
+                      <option key={k} value={k}>
+                        {lbl}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="col-span-2 flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Fórmula da CD
+                  </span>
+                  <input
+                    type="text"
+                    value={actSaveDc}
+                    onChange={(e) => setActSaveDc(e.target.value)}
+                    placeholder="Ex.: 8 + @pb + @con.mod ou 16"
+                    className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100 placeholder:text-stone-500"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  {actKind === "heal"
+                    ? "Fórmula de Cura"
+                    : actKind === "utility"
+                      ? "Fórmula Opcional (se houver rolagem)"
+                      : "Fórmula de Dano (opcional)"}
+                </span>
+                <input
+                  type="text"
+                  value={actDamageFormula}
+                  onChange={(e) => setActDamageFormula(e.target.value)}
+                  placeholder={actKind === "heal" ? "Ex.: 1d10 + @level" : "Ex.: 2d6 + @str.mod"}
+                  className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100 placeholder:text-stone-500"
+                />
+              </label>
+
+              {actKind !== "heal" && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Tipo de Dano
+                  </span>
+                  <select
+                    value={actDamageType}
+                    onChange={(e) => setActDamageType(e.target.value)}
+                    className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100"
+                  >
+                    {damageTypes.map((dt) => (
+                      <option key={dt} value={dt}>
+                        {dt}
+                      </option>
+                    ))}
+                    <option value="healing">healing (Cura)</option>
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                Descrição / Efeito (opcional)
+              </span>
+              <textarea
+                rows={2}
+                value={actDescription}
+                onChange={(e) => setActDescription(e.target.value)}
+                placeholder="Ex.: Ação bônus. Metade do dano em sucesso na salvaguarda..."
+                className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                Tags (separadas por vírgula, opcional)
+              </span>
+              <input
+                type="text"
+                value={actTags}
+                onChange={(e) => setActTags(e.target.value)}
+                placeholder="Ex.: weapon, melee, spell"
+                className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100 placeholder:text-stone-500"
+              />
+            </label>
+
+            <div className="flex items-center justify-between gap-2 border-t border-stone-800 pt-3">
+              {editingActionId && onDeleteAction ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteAction(editingActionId);
+                    setActionModalOpen(false);
+                  }}
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+                >
+                  Excluir
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActionModalOpen(false)}
+                  className="rounded-xl border border-stone-700 px-3.5 py-2 text-xs font-semibold text-stone-300 hover:bg-stone-800"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-stone-950 hover:bg-amber-400"
+                >
+                  Salvar Ação
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }
