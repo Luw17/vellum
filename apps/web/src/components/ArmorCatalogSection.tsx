@@ -25,6 +25,7 @@ interface ArmorCatalogSectionProps {
   equipment: EquipmentItem[];
   catalogItems: CatalogItem[];
   catalogSpells: CatalogSpell[];
+  damageTypes?: string[];
   strScore: number;
   attunement: { used: number; max: number };
   proficiencies?: CharacterProficiencies;
@@ -148,6 +149,7 @@ export function ArmorCatalogSection({
   equipment,
   catalogItems,
   catalogSpells,
+  damageTypes,
   strScore,
   attunement,
   proficiencies,
@@ -2026,6 +2028,8 @@ export function ArmorCatalogSection({
       {editingItem && onUpdateEquipment && (
         <EquipmentEditModal
           item={editingItem}
+          catalogSpells={catalogSpells}
+          damageTypes={damageTypes}
           onClose={() => setEditingItem(null)}
           onSave={(updated) => {
             onUpdateEquipment(updated);

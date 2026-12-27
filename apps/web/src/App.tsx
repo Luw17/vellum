@@ -2070,6 +2070,7 @@ export function App() {
                         equipment={character.equipment ?? []}
                         catalogItems={itemCatalog.items}
                         catalogSpells={spellCatalog.spells}
+                        damageTypes={activeRuleset.damageTypes}
                         strScore={effective.attributes.str?.score ?? 10}
                         attunement={effective.attunement}
                         proficiencies={character.proficiencies}
@@ -2079,12 +2080,15 @@ export function App() {
                         onUpdateMaxAttunements={handleUpdateMaxAttunements}
                         onRemoveEquipment={handleRemoveEquipment}
                         onUpdateEquipment={(updatedItem) => {
-                          updateCharacterAndSync((prev) => ({
-                            ...prev,
-                            equipment: (prev.equipment ?? []).map((eq) =>
+                          updateCharacterAndSync((prev) => {
+                            const nextEq = (prev.equipment ?? []).map((eq) =>
                               eq.id === updatedItem.id ? updatedItem : eq,
-                            ),
-                          }));
+                            );
+                            return syncItemGrantedSpells(
+                              { ...prev, equipment: nextEq },
+                              spellCatalog.spells,
+                            );
+                          });
                         }}
                         onAddEquipment={handleAddEquipment}
                         onCreateCatalogItem={itemCatalog.createItem}
