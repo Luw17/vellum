@@ -106,7 +106,18 @@ export interface ResolvedClassDie {
   isOverridden: boolean;
 }
 
-export type ClassCollectionMode = "prepare" | "pool" | "picks";
+export type ClassCollectionMode = "prepare" | "pool" | "picks" | "doses";
+
+export type ClassCollectionCostSource = "spell_slot" | "resource" | "none";
+
+export type ClassCollectionResetRule = "long_rest" | "short_rest" | "manual";
+
+export interface ClassCollectionDoseEntry {
+  entryId: string;
+  /** Optional spell/potion circle level when prepared with spell slots */
+  level?: number;
+  count: number;
+}
 
 export interface ClassCollectionCatalogSource {
   /** "none" = only class entries + customEntries; "spells" = pulls from Global Spells/Recipes DB */
@@ -168,6 +179,10 @@ export interface ClassCollectionDefinition {
   limitFormula?: string;
   saveDcFormula?: string;
   resourceId?: string;
+  /** For mode === "doses": where preparing a dose deducts its cost ("spell_slot" | "resource" | "none") */
+  costSource?: ClassCollectionCostSource;
+  /** For mode === "doses": when prepared doses expire ("long_rest" | "short_rest" | "manual") */
+  resetOn?: ClassCollectionResetRule;
   /** Optional external catalog source (e.g. pull spells/recipes by tags or classes) */
   catalogSource?: ClassCollectionCatalogSource;
   entries: ClassCollectionEntry[];
@@ -176,6 +191,8 @@ export interface ClassCollectionDefinition {
 export interface CharacterClassCollectionState {
   knownIds: string[];
   activeIds: string[];
+  /** Prepared dose stacks for mode === "doses" (e.g. 2x Cure Wounds Lv 2) */
+  doses?: ClassCollectionDoseEntry[];
   targetEquipmentByEntryId?: Record<string, string>;
   customEntries?: ClassCollectionEntry[];
 }

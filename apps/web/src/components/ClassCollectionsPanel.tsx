@@ -6,11 +6,14 @@ import {
   type ClassDefinition,
   type EffectiveCharacter,
   type InventoryItem,
+  addCollectionDose,
+  consumeCollectionDose,
   evaluateFormula,
   expandFormulaDice,
   filterCatalogSpellsForCollection,
   getAvailableClassCollections,
   getAvailableRollTables,
+  resolveDoseRollFormula,
 } from "@vellum/core";
 import { useState } from "react";
 import { RollTablesSection } from "./RollTablesSection.js";
@@ -23,6 +26,10 @@ interface ClassCollectionsPanelProps {
   catalogSpells: CatalogSpell[];
   onUpdateCollectionState: (collectionId: string, next: CharacterClassCollectionState) => void;
   onRollEntry: (title: string, formula: string, subtitle: string, resourceId?: string) => void;
+  onConsumeSpellSlot?: (level: number) => void;
+  onRestoreSpellSlot?: (level: number) => void;
+  onConsumeResource?: (resourceId: string) => void;
+  onRestoreResource?: (resourceId: string) => void;
   onSendRollTableResult: (title: string, summaryText: string) => void;
   onSaveRollTableToInventory: (item: InventoryItem) => void;
   onOpenClassDiceModal: () => void;
@@ -32,6 +39,7 @@ const MODE_LABEL = {
   prepare: "Preparar / Ativar",
   pool: "Pool de Usos",
   picks: "Escolhas de Classe",
+  doses: "Doses Preparadas",
 } as const;
 
 export function ClassCollectionsPanel({
@@ -41,6 +49,10 @@ export function ClassCollectionsPanel({
   catalogSpells,
   onUpdateCollectionState,
   onRollEntry,
+  onConsumeSpellSlot,
+  onRestoreSpellSlot,
+  onConsumeResource,
+  onRestoreResource,
   onSendRollTableResult,
   onSaveRollTableToInventory,
   onOpenClassDiceModal,
@@ -56,6 +68,7 @@ export function ClassCollectionsPanel({
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogLevelFilter, setCatalogLevelFilter] = useState<number | "all">("all");
   const [browseAllCatalog, setBrowseAllCatalog] = useState(false);
+  const [slotPickerEntryId, setSlotPickerEntryId] = useState<string | null>(null);
   const [inspecting, setInspecting] = useState<{
     entry: ClassCollectionEntry;
     colId: string;
@@ -132,9 +145,15 @@ export function ClassCollectionsPanel({
   };
   const activeSet = new Set(state.activeIds);
   const knownSet = new Set(state.knownIds);
+  const isDosesMode = collection.mode === "doses";
+  const costSource = collection.costSource ?? "none";
+  const doses = state.doses ?? [];
+  const totalDosesCount = doses.reduce((sum, d) => sum + d.count, 0);
+  const doseEntryIds = new Set(doses.map((d) => d.entryId));
   const knownLabel = collection.knownLabel?.trim() || "Conhecidas";
   const activeLabel =
-    collection.activeLabel?.trim() || (collection.mode === "prepare" ? "Preparadas" : "Ativas");
+    collection.activeLabel?.trim() ||
+    (isDosesMode ? "Doses Preparadas" : collection.mode === "prepare" ? "Preparadas" : "Ativas");
   const hasCatalogSource = collection.catalogSource?.kind === "spells";
 
   let knownSoftLimit: number | undefined;
@@ -206,6 +225,56 @@ export function ClassCollectionsPanel({
     });
   };
 
+  const handlePrepareDose = (entry: ClassCollectionEntry, chosenLevel?: number) => {
+    const minLevel = entry.spellLevel ?? 0;
+    const effectiveLevel = chosenLevel ?? (minLevel > 0 ? minLevel : undefined);
+    if (costSource === "spell_slot" && effectiveLevel !== undefined && effectiveLevel > 0) {
+      onConsumeSpellSlot?.(effectiveLevel);
+    } else if (costSource === "resource" && collection.resourceId) {
+      onConsumeResource?.(collection.resourceId);
+    }
+    const nextKnown = state.knownIds.includes(entry.id)
+      ? state.knownIds
+      : [...state.knownIds, entry.id];
+    onUpdateCollectionState(collection.id, {
+      ...state,
+      knownIds: nextKnown,
+      doses: addCollectionDose(state.doses, entry.id, effectiveLevel, 1),
+    });
+    setSlotPickerEntryId(null);
+  };
+
+  const handleUseDose = (
+    entry: ClassCollectionEntry,
+    doseLevel: number | undefined,
+    roll: boolean,
+  ) => {
+    if (roll) {
+      const formula = resolveDoseRollFormula(entry, doseLevel);
+      if (formula) {
+        const lvlTag = doseLevel !== undefined && doseLevel > 0 ? ` • Nv ${doseLevel}` : "";
+        const dmgTag = entry.damageType ? ` (${entry.damageType})` : "";
+        onRollEntry(entry.name, formula, `${collection.name}${lvlTag}${dmgTag}`);
+      }
+    }
+    onUpdateCollectionState(collection.id, {
+      ...state,
+      doses: consumeCollectionDose(state.doses, entry.id, doseLevel, 1),
+    });
+  };
+
+  const handleRefundDose = (entryId: string, doseLevel: number | undefined) => {
+    if (costSource === "spell_slot" && doseLevel !== undefined && doseLevel > 0) {
+      onRestoreSpellSlot?.(doseLevel);
+    } else if (costSource === "resource" && collection.resourceId) {
+      onRestoreResource?.(collection.resourceId);
+    }
+    onUpdateCollectionState(collection.id, {
+      ...state,
+      doses: consumeCollectionDose(state.doses, entryId, doseLevel, 1),
+    });
+  };
+
   const setEquipmentTarget = (entryId: string, equipmentId: string) => {
     const nextTargets = { ...(state.targetEquipmentByEntryId ?? {}) };
     if (!equipmentId) {
@@ -251,7 +320,9 @@ export function ClassCollectionsPanel({
   };
 
   const filteredEntries = allEntries.filter((entry) => {
-    if (filterMode === "active" && !activeSet.has(entry.id)) return false;
+    if (filterMode === "active") {
+      if (isDosesMode ? !doseEntryIds.has(entry.id) : !activeSet.has(entry.id)) return false;
+    }
     if (filterMode === "known" && !knownSet.has(entry.id)) return false;
     if (filterMode === "eligible") {
       if (entry.minClassLevel && classLevel < entry.minClassLevel) return false;
@@ -662,7 +733,10 @@ export function ClassCollectionsPanel({
                 ...(hasCatalogSource
                   ? [{ id: "known" as const, label: `${knownLabel} (${state.knownIds.length})` }]
                   : []),
-                { id: "active", label: `${activeLabel} (${state.activeIds.length})` },
+                {
+                  id: "active",
+                  label: `${activeLabel} (${isDosesMode ? totalDosesCount : state.activeIds.length})`,
+                },
                 { id: "eligible", label: "Req. atendidos" },
                 { id: "subclass", label: "Arquétipo" },
               ] as const
@@ -683,6 +757,106 @@ export function ClassCollectionsPanel({
           </div>
         </div>
       </div>
+
+      {/* Prepared Doses Tray (only for mode === "doses") */}
+      {isDosesMode && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-500/5 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                {activeLabel} ({totalDosesCount})
+              </h3>
+              <p className="text-[11px] text-stone-400">
+                {costSource === "spell_slot"
+                  ? "Espaços gastos ao preparar • Ao usar, rola com o círculo engarrafado e consome 1 dose."
+                  : costSource === "resource"
+                    ? "Recurso gasto ao preparar • Ao usar, rola o efeito e consome 1 dose."
+                    : "Prepare múltiplas doses das suas receitas e consuma 1 por uso."}
+                {collection.resetOn === "long_rest"
+                  ? " (Limpa no Descanso Longo)"
+                  : collection.resetOn === "short_rest"
+                    ? " (Limpa no Descanso Curto)"
+                    : ""}
+              </p>
+            </div>
+          </div>
+
+          {doses.length === 0 ? (
+            <p className="mt-2.5 text-xs text-stone-500">
+              Nenhuma dose preparada ainda. Clique em{" "}
+              <strong className="text-stone-300">+ Preparar</strong> em qualquer receita abaixo.
+            </p>
+          ) : (
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {doses.map((dose) => {
+                const entry = allEntries.find((e) => e.id === dose.entryId);
+                if (!entry) return null;
+                const resolvedFormula = resolveDoseRollFormula(entry, dose.level);
+                const expanded = resolvedFormula
+                  ? expandFormulaDice(resolvedFormula, effective.diceVars)
+                  : null;
+                return (
+                  <div
+                    key={`${dose.entryId}-${dose.level ?? "base"}`}
+                    className="flex flex-col justify-between gap-2 rounded-xl border border-stone-800 bg-stone-950/90 p-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-stone-100">
+                          {entry.name}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                          {dose.level !== undefined && dose.level > 0 && (
+                            <span className="rounded bg-purple-500/20 px-1.5 py-0.5 font-mono font-bold text-purple-200">
+                              Nv {dose.level}
+                            </span>
+                          )}
+                          {expanded && (
+                            <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono font-bold text-rose-200">
+                              {expanded}
+                              {entry.damageType ? ` ${entry.damageType}` : ""}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-amber-500/20 px-2 py-0.5 font-mono text-xs font-black text-amber-300">
+                        ×{dose.count}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        title="Desfazer preparo (devolve 1 dose e restaura o espaço/recurso)"
+                        onClick={() => handleRefundDose(dose.entryId, dose.level)}
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-[10px] font-semibold text-stone-400 hover:text-stone-200"
+                      >
+                        ↩
+                      </button>
+                      <button
+                        type="button"
+                        title="Consumir 1 dose sem rolar (ex.: entregar poção a aliado)"
+                        onClick={() => handleUseDose(entry, dose.level, false)}
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-[10px] font-semibold text-stone-300 hover:border-rose-500/40 hover:text-rose-200"
+                      >
+                        -1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUseDose(entry, dose.level, Boolean(resolvedFormula))}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-stone-950 hover:bg-amber-400"
+                      >
+                        <D20Icon className="h-3.5 w-3.5" />
+                        Usar
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Entries Grid */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -819,34 +993,122 @@ export function ClassCollectionsPanel({
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  {entry.rollFormula && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onRollEntry(
-                          entry.name,
-                          entry.rollFormula ?? "1d6",
-                          `${collection.name}${entry.damageType ? ` (${entry.damageType})` : ""}`,
-                          collection.resourceId,
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-stone-950 hover:bg-amber-400"
-                    >
-                      <D20Icon className="h-3.5 w-3.5" />
-                      Usar
-                    </button>
+                  {isDosesMode ? (
+                    (() => {
+                      const entryDoses = doses.filter((d) => d.entryId === entry.id);
+                      const entryCount = entryDoses.reduce((s, d) => s + d.count, 0);
+                      const minSlotLvl = entry.spellLevel ?? 0;
+                      const needsSlotPicker = costSource === "spell_slot" && minSlotLvl > 0;
+                      const availableSlots = (effective.spellcasting?.slots ?? []).filter(
+                        (s) => s.level >= minSlotLvl && s.max > 0,
+                      );
+                      const linkedRes = collection.resourceId
+                        ? effective.resources[collection.resourceId]
+                        : undefined;
+                      const outOfResource =
+                        costSource === "resource" &&
+                        linkedRes !== undefined &&
+                        linkedRes.current <= 0;
+
+                      return (
+                        <div className="relative flex items-center gap-1.5">
+                          {entryCount > 0 && (
+                            <span className="rounded-lg bg-amber-500/20 px-2 py-1 font-mono text-[11px] font-black text-amber-300">
+                              ×{entryCount}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={outOfResource}
+                            onClick={() => {
+                              if (needsSlotPicker) {
+                                setSlotPickerEntryId((prev) =>
+                                  prev === entry.id ? null : entry.id,
+                                );
+                              } else {
+                                handlePrepareDose(entry);
+                              }
+                            }}
+                            className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200 ring-1 ring-emerald-500/40 transition hover:bg-emerald-500/30 disabled:opacity-40"
+                          >
+                            + Preparar
+                          </button>
+
+                          {needsSlotPicker && slotPickerEntryId === entry.id && (
+                            <div className="absolute bottom-9 right-0 z-20 w-56 rounded-xl border border-stone-700 bg-stone-950 p-2.5 shadow-2xl">
+                              <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                                <span>Escolher círculo</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSlotPickerEntryId(null)}
+                                  className="text-stone-500 hover:text-stone-200"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                              {availableSlots.length === 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrepareDose(entry, minSlotLvl)}
+                                  className="w-full rounded-lg bg-stone-900 px-2.5 py-1.5 text-left text-[11px] font-semibold text-amber-300 hover:bg-stone-800"
+                                >
+                                  Preparar no Nv {minSlotLvl} (sem slots)
+                                </button>
+                              ) : (
+                                <div className="flex flex-col gap-1">
+                                  {availableSlots.map((slot) => (
+                                    <button
+                                      key={slot.level}
+                                      type="button"
+                                      disabled={slot.current <= 0}
+                                      onClick={() => handlePrepareDose(entry, slot.level)}
+                                      className="flex items-center justify-between rounded-lg bg-stone-900 px-2.5 py-1.5 text-[11px] font-semibold text-stone-100 hover:bg-amber-500/20 hover:text-amber-200 disabled:opacity-40"
+                                    >
+                                      <span>{slot.level}º Círculo</span>
+                                      <span className="font-mono text-[10px] text-amber-300">
+                                        {slot.current}/{slot.max}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <>
+                      {entry.rollFormula && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRollEntry(
+                              entry.name,
+                              entry.rollFormula ?? "1d6",
+                              `${collection.name}${entry.damageType ? ` (${entry.damageType})` : ""}`,
+                              collection.resourceId,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-stone-950 hover:bg-amber-400"
+                        >
+                          <D20Icon className="h-3.5 w-3.5" />
+                          Usar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleActive(entry.id)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                          isActive
+                            ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                            : "bg-stone-800 text-stone-300 hover:bg-stone-700"
+                        }`}
+                      >
+                        {isActive ? `✓ ${activeLabel}` : "Preparar / Ativar"}
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => toggleActive(entry.id)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                      isActive
-                        ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                        : "bg-stone-800 text-stone-300 hover:bg-stone-700"
-                    }`}
-                  >
-                    {isActive ? `✓ ${activeLabel}` : "Preparar / Ativar"}
-                  </button>
                   {entry.catalogSpellId && (
                     <button
                       type="button"

@@ -22,6 +22,7 @@ import {
   type SpellcastingConfig,
   type ToolProficiencyEntry,
   applyRaceToCharacter,
+  applyRestToClassCollections,
   applyRestToResources,
   catalogSpellToCharacterSpell,
   collectCharacterActions,
@@ -452,6 +453,7 @@ export function App() {
       spellcasting: prev.spellcasting
         ? restoreSpellSlotsOnRest(prev.spellcasting, type)
         : prev.spellcasting,
+      classCollections: applyRestToClassCollections(prev, effectiveCatalog, type),
       resources: restResult.resources,
     }));
 
@@ -2121,6 +2123,44 @@ export function App() {
                     catalogSpells={spellCatalog.spells}
                     onUpdateCollectionState={handleUpdateClassCollection}
                     onRollEntry={handleRollCollectionEntry}
+                    onConsumeSpellSlot={(level) => {
+                      updateCharacterAndSync((prev) => {
+                        if (!prev.spellcasting) return prev;
+                        return {
+                          ...prev,
+                          spellcasting: consumeSpellSlot(prev.spellcasting, level, false),
+                        };
+                      });
+                    }}
+                    onRestoreSpellSlot={(level) => {
+                      updateCharacterAndSync((prev) => {
+                        if (!prev.spellcasting) return prev;
+                        return {
+                          ...prev,
+                          spellcasting: {
+                            ...prev.spellcasting,
+                            slots: prev.spellcasting.slots.map((s) =>
+                              s.level === level
+                                ? { ...s, current: Math.min(s.max, s.current + 1) }
+                                : s,
+                            ),
+                          },
+                        };
+                      });
+                    }}
+                    onConsumeResource={(resourceId) => {
+                      const res = character.resources.find((r) => r.id === resourceId);
+                      if (res && res.current > 0) {
+                        handleToggleResourcePip(resourceId, res.current - 1);
+                      }
+                    }}
+                    onRestoreResource={(resourceId) => {
+                      const res = character.resources.find((r) => r.id === resourceId);
+                      const max = effective.resources[resourceId]?.max ?? res?.current ?? 0;
+                      if (res && res.current < max) {
+                        handleToggleResourcePip(resourceId, res.current + 1);
+                      }
+                    }}
                     onSendRollTableResult={(_title, summaryText) => {
                       if (room.isConnected) {
                         room.sendChatMessage(summaryText);

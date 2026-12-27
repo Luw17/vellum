@@ -259,7 +259,8 @@ Exemplo com penalidade de acerto + bônus de dano (ex.: **Atirador Aguçado / Sh
 }
 \`\`\`
 
-### 4.4 Classe Alquimista com Livro de Receitas puxando todas as magias (\`create_catalog_class\`)
+### 4.4 Classe Alquimista com Livro de Receitas + Doses Preparadas (\`mode: "doses"\`, \`create_catalog_class\`)
+- Use \`mode: "doses"\` com \`costSource: "spell_slot" | "resource" | "none"\` e \`resetOn: "long_rest" | "short_rest" | "manual"\` quando o personagem puder preparar **múltiplas doses** da mesma receita (ex.: \`2× Curar Ferimentos Nv 2\`), descontando o custo ao preparar e rolando com upcast automático ao clicar em **Usar**.
 \`\`\`json
 {
   "name": "Alquimista",
@@ -271,7 +272,9 @@ Exemplo com penalidade de acerto + bônus de dano (ex.: **Atirador Aguçado / Sh
     {
       "id": "livro-receitas",
       "name": "Livro de Receitas",
-      "mode": "picks",
+      "mode": "doses",
+      "costSource": "spell_slot",
+      "resetOn": "long_rest",
       "knownLabel": "Livro de Receitas",
       "activeLabel": "Poções Preparadas",
       "limitFormula": "max(1, @int.mod + @class.alquimista)",
@@ -336,7 +339,10 @@ Exemplo com penalidade de acerto + bônus de dano (ex.: **Atirador Aguçado / Sh
     "classCollections": {
       "livro-receitas": {
         "knownIds": ["dnd5e-spell-cure-wounds", "spell-my2e4dar-ed1ce5"],
-        "activeIds": ["dnd5e-spell-cure-wounds"],
+        "activeIds": [],
+        "doses": [
+          { "entryId": "dnd5e-spell-cure-wounds", "level": 2, "count": 2 }
+        ],
         "targetEquipmentByEntryId": {},
         "customEntries": []
       },

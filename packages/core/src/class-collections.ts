@@ -3,8 +3,10 @@ import type { Rng } from "./formula/rng.js";
 import type {
   BaseCharacter,
   CatalogSpell,
+  CharacterClassCollectionState,
   ClassCollectionCatalogSource,
   ClassCollectionDefinition,
+  ClassCollectionDoseEntry,
   ClassCollectionEntry,
   ClassDefinition,
   DiceGroupResult,
@@ -510,4 +512,101 @@ export function rollCompositeTable(
     results,
     summaryText: `${table.name}\n${lines.join("\n")}`,
   };
+}
+
+/**
+ * Adds `delta` (default 1) to a dose stack `(entryId, level)` inside a collection's `doses` array.
+ */
+export function addCollectionDose(
+  doses: ClassCollectionDoseEntry[] | undefined,
+  entryId: string,
+  level?: number,
+  delta = 1,
+): ClassCollectionDoseEntry[] {
+  const list = [...(doses ?? [])];
+  const idx = list.findIndex((d) => d.entryId === entryId && d.level === level);
+  if (idx >= 0) {
+    const existing = list[idx];
+    if (existing) {
+      const nextCount = existing.count + delta;
+      if (nextCount <= 0) {
+        list.splice(idx, 1);
+      } else {
+        list[idx] = { ...existing, count: nextCount };
+      }
+    }
+    return list;
+  }
+  if (delta > 0) {
+    list.push({ entryId, ...(level !== undefined ? { level } : {}), count: delta });
+  }
+  return list;
+}
+
+/**
+ * Consumes `delta` (default 1) from a dose stack `(entryId, level)` and removes it if count reaches 0.
+ */
+export function consumeCollectionDose(
+  doses: ClassCollectionDoseEntry[] | undefined,
+  entryId: string,
+  level?: number,
+  delta = 1,
+): ClassCollectionDoseEntry[] {
+  return addCollectionDose(doses, entryId, level, -Math.abs(delta));
+}
+
+/**
+ * Resolves a collection entry's rollFormula applying upcast `higherLevelFormula` when
+ * the prepared dose's `castLevel` is higher than the entry's base `spellLevel`.
+ */
+export function resolveDoseRollFormula(
+  entry: ClassCollectionEntry,
+  castLevel?: number,
+): string | undefined {
+  const baseFormula = entry.rollFormula?.trim();
+  if (!baseFormula) return undefined;
+  const baseLevel = entry.spellLevel ?? 0;
+  const extraSteps =
+    castLevel !== undefined && baseLevel > 0 && castLevel > baseLevel ? castLevel - baseLevel : 0;
+  const higher = entry.higherLevelFormula?.trim();
+  if (extraSteps <= 0 || !higher) return baseFormula;
+
+  const extras: string[] = [];
+  for (let i = 0; i < extraSteps; i += 1) {
+    extras.push(higher);
+  }
+  return `${baseFormula} + ${extras.join(" + ")}`;
+}
+
+/**
+ * Clears expired `doses` from class/item collections whose `resetOn` matches the rest type.
+ * - `long_rest` clears collections with `resetOn: "long_rest"` or `"short_rest"`.
+ * - `short_rest` clears only collections with `resetOn: "short_rest"`.
+ * - `manual` (or omitted) keeps doses intact.
+ */
+export function applyRestToClassCollections(
+  base: BaseCharacter,
+  classCatalog: Record<string, ClassDefinition> | undefined,
+  restType: "short_rest" | "long_rest",
+): Record<string, CharacterClassCollectionState> | undefined {
+  if (!base.classCollections) return base.classCollections;
+  const available = getAvailableClassCollections(base, classCatalog);
+  let changed = false;
+  const next: Record<string, CharacterClassCollectionState> = { ...base.classCollections };
+
+  for (const avail of available) {
+    const resetOn = avail.collection.resetOn ?? "manual";
+    const shouldClear =
+      restType === "long_rest"
+        ? resetOn === "long_rest" || resetOn === "short_rest"
+        : resetOn === "short_rest";
+    if (!shouldClear) continue;
+    const state = next[avail.collection.id];
+    if (state?.doses && state.doses.length > 0) {
+      next[avail.collection.id] = { ...state, doses: [] };
+      changed = true;
+    }
+  }
+
+  return changed ? next : base.classCollections;
 }
