@@ -1,4 +1,9 @@
-import type { Campaign, CampaignMember, CampaignPermissions } from "@vellum/core";
+import {
+  type Campaign,
+  type CampaignMember,
+  type CampaignPermissions,
+  DND5E_BASE_RULESET,
+} from "@vellum/core";
 import { useState } from "react";
 import type { PatchCampaignPayload } from "../hooks/useCampaigns.js";
 import { formatDamageTypePt } from "../i18n.js";
@@ -498,17 +503,33 @@ export function CampaignSettingsPanel({
             )}
 
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {campaign.ruleset.skills.map((skill) => (
-                <span
-                  key={skill.id}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 text-xs text-stone-200"
-                >
-                  <span>{skill.name}</span>
-                  <span className="font-mono text-[10px] uppercase text-stone-500">
-                    {skill.defaultAttribute}
+              {campaign.ruleset.skills.map((skill) => {
+                const isStandard = DND5E_BASE_RULESET.skills.some((s) => s.id === skill.id);
+                return (
+                  <span
+                    key={skill.id}
+                    title={`ID: ${skill.id}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 text-xs text-stone-200"
+                  >
+                    <span>{skill.name}</span>
+                    <span className="font-mono text-[10px] uppercase text-stone-500">
+                      {skill.defaultAttribute}
+                    </span>
+                    {!isStandard && canEditRules && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onPatchCampaign(campaign.id, { removeSkillId: skill.id })
+                        }
+                        title={`Remover perícia "${skill.name}" (${skill.id})`}
+                        className="ml-0.5 text-stone-500 hover:text-rose-400"
+                      >
+                        ×
+                      </button>
+                    )}
                   </span>
-                </span>
-              ))}
+                );
+              })}
             </div>
           </div>
 

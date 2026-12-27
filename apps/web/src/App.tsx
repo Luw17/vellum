@@ -278,15 +278,34 @@ export function App() {
     }));
     for (const sk of extraFromSettings ?? []) {
       if (sk?.id && !mergedSkills.some((s) => s.id === sk.id)) {
-        mergedSkills.push({
+        const skNameNorm = (sk.name || sk.id).trim().toLowerCase();
+        const sameNameIdx = mergedSkills.findIndex(
+          (s) => s.name.trim().toLowerCase() === skNameNorm,
+        );
+        const normalizedSk = {
           id: sk.id,
           name: sk.name || sk.id,
           defaultAttribute: (sk.defaultAttribute ?? sk.ability ?? "cha").toLowerCase(),
-        });
+        };
+        if (sameNameIdx >= 0) {
+          // Prefer the ID that actually has proficiency set on the current character
+          const existingId = mergedSkills[sameNameIdx]?.id;
+          const existingHasProf = Boolean(
+            existingId && character.skills[existingId] && character.skills[existingId] !== "none",
+          );
+          const extraHasProf = Boolean(
+            character.skills[sk.id] && character.skills[sk.id] !== "none",
+          );
+          if (extraHasProf && !existingHasProf) {
+            mergedSkills[sameNameIdx] = normalizedSk;
+          }
+        } else {
+          mergedSkills.push(normalizedSk);
+        }
       }
     }
     return { ...base, skills: mergedSkills };
-  }, [activeCampaign?.ruleset, activeCampaign?.settings]);
+  }, [activeCampaign?.ruleset, activeCampaign?.settings, character.skills]);
   const effectiveCatalog = useMemo(() => {
     const merged: Record<string, ClassDefinition> = {
       ...STARTER_CLASS_CATALOG,

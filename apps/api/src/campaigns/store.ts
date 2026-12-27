@@ -269,6 +269,12 @@ export class CampaignStore {
     }
     if (input.removeSkillId) {
       camp.ruleset.skills = camp.ruleset.skills.filter((s) => s.id !== input.removeSkillId);
+      const settingsAny = camp.settings as { extraSkills?: Array<{ id?: string }> };
+      if (Array.isArray(settingsAny.extraSkills)) {
+        settingsAny.extraSkills = settingsAny.extraSkills.filter(
+          (s) => s?.id !== input.removeSkillId,
+        );
+      }
     }
     if (input.addDamageType?.trim()) {
       const dt = input.addDamageType.trim().toLowerCase();
