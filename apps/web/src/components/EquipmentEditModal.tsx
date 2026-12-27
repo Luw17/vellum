@@ -55,7 +55,9 @@ export function EquipmentEditModal({
   const [rarity, setRarity] = useState<ItemRarity>(item.rarity ?? "common");
   const [requiresAttunement, setRequiresAttunement] = useState(Boolean(item.requiresAttunement));
   const [description, setDescription] = useState(item.description ?? "");
-  const [tags, setTags] = useState<string[]>(item.tags ?? []);
+  const [tags, setTags] = useState<string[]>(
+    (Array.isArray(item.tags) ? item.tags : []).filter((t): t is string => typeof t === "string"),
+  );
 
   // Damage types list including any custom ones already set on the item
   const allDamageTypes = useMemo(() => {
@@ -161,7 +163,10 @@ export function EquipmentEditModal({
     e.preventDefault();
     if (!name.trim()) return;
 
-    const cleanTags = tags.map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const cleanTags = tags
+      .filter((t): t is string => typeof t === "string")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
 
     const hasEffectContent =
       modifiers.length > 0 ||

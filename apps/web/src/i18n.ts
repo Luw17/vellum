@@ -19,7 +19,7 @@ export const DAMAGE_TYPE_PT: Record<string, string> = {
 };
 
 export function formatDamageTypePt(raw?: string | null): string {
-  if (!raw) return "";
+  if (typeof raw !== "string" || !raw.trim()) return "";
   const key = raw.trim().toLowerCase();
   if (DAMAGE_TYPE_PT[key]) return DAMAGE_TYPE_PT[key];
   return raw.charAt(0).toUpperCase() + raw.slice(1);
@@ -84,7 +84,8 @@ const TAG_LABEL_MAP: Record<string, string> = Object.fromEntries(
   [...COMBAT_TAG_OPTIONS, ...EQUIPMENT_TAG_OPTIONS].map((o) => [o.value, o.label]),
 );
 
-export function formatTagPt(tag: string): string {
+export function formatTagPt(tag?: string | null): string {
+  if (typeof tag !== "string" || !tag.trim()) return "";
   const key = tag.trim().toLowerCase();
   return TAG_LABEL_MAP[key] ?? DAMAGE_TYPE_PT[key] ?? tag;
 }

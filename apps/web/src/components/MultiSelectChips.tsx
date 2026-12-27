@@ -19,9 +19,12 @@ export function MultiSelectChips({
   accent = "amber",
 }: MultiSelectChipsProps) {
   const [customInput, setCustomInput] = useState("");
-  const selectedSet = new Set(selected.map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const safeSelected = (Array.isArray(selected) ? selected : []).filter(
+    (s): s is string => typeof s === "string" && s.trim().length > 0,
+  );
+  const selectedSet = new Set(safeSelected.map((s) => s.trim().toLowerCase()));
   const optionValues = new Set(options.map((o) => o.value.toLowerCase()));
-  const customSelected = selected.filter((s) => !optionValues.has(s.trim().toLowerCase()));
+  const customSelected = safeSelected.filter((s) => !optionValues.has(s.trim().toLowerCase()));
 
   const activeClass =
     accent === "rose"
@@ -33,9 +36,9 @@ export function MultiSelectChips({
   const toggle = (val: string) => {
     const key = val.trim().toLowerCase();
     if (selectedSet.has(key)) {
-      onChange(selected.filter((s) => s.trim().toLowerCase() !== key));
+      onChange(safeSelected.filter((s) => s.trim().toLowerCase() !== key));
     } else {
-      onChange([...selected, key]);
+      onChange([...safeSelected, key]);
     }
   };
 
@@ -43,7 +46,7 @@ export function MultiSelectChips({
     const clean = customInput.trim().toLowerCase();
     if (!clean) return;
     if (!selectedSet.has(clean)) {
-      onChange([...selected, clean]);
+      onChange([...safeSelected, clean]);
     }
     setCustomInput("");
   };
