@@ -90,10 +90,23 @@ export function GmPanel({
   const [monInit, setMonInit] = useState("2");
   const [monCr, setMonCr] = useState("");
   const [monResist, setMonResist] = useState("");
-  const [monAtkName, setMonAtkName] = useState("Garra / Espada");
-  const [monAtkBonus, setMonAtkBonus] = useState("5");
-  const [monAtkDmg, setMonAtkDmg] = useState("1d8 + 3");
-  const [monAtkType, setMonAtkType] = useState("slashing");
+  const [monAttacks, setMonAttacks] = useState<
+    Array<{
+      id: string;
+      name: string;
+      attackBonus: string;
+      damageFormula: string;
+      damageType: string;
+    }>
+  >([
+    {
+      id: "atk-1",
+      name: "Garra / Espada",
+      attackBonus: "5",
+      damageFormula: "1d8 + 3",
+      damageType: "slashing",
+    },
+  ]);
   const [monNotes, setMonNotes] = useState("");
   const [savingMon, setSavingMon] = useState(false);
 
@@ -142,16 +155,14 @@ export function GmPanel({
           .split(",")
           .map((s) => s.trim().toLowerCase())
           .filter(Boolean),
-        attacks: monAtkName.trim()
-          ? [
-              {
-                name: monAtkName.trim(),
-                attackBonus: Number.parseInt(monAtkBonus, 10) || 0,
-                damageFormula: monAtkDmg.trim() || "1d6",
-                damageType: monAtkType.trim() || "slashing",
-              },
-            ]
-          : [],
+        attacks: monAttacks
+          .filter((a) => a.name.trim())
+          .map((a) => ({
+            name: a.name.trim(),
+            attackBonus: Number.parseInt(a.attackBonus, 10) || 0,
+            damageFormula: a.damageFormula.trim() || "1d6",
+            damageType: a.damageType.trim() || "slashing",
+          })),
         notes: monNotes.trim() || undefined,
       });
       spawnFromCatalog(created);
@@ -159,6 +170,15 @@ export function GmPanel({
       setMonCr("");
       setMonResist("");
       setMonNotes("");
+      setMonAttacks([
+        {
+          id: `atk-${Date.now()}`,
+          name: "Garra / Espada",
+          attackBonus: "5",
+          damageFormula: "1d8 + 3",
+          damageType: "slashing",
+        },
+      ]);
       setCreatingMonster(false);
     } finally {
       setSavingMon(false);
@@ -351,56 +371,126 @@ export function GmPanel({
               </label>
             </div>
             <div className="rounded-lg border border-stone-800/80 bg-stone-950/60 p-2.5">
-              <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                Ataque Principal (rolável em 1 toque no combate)
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Ataques ({monAttacks.length} — roláveis em 1 toque no combate)
+                </span>
+                <button
+                  type="button"
+                  disabled={monAttacks.length >= 12}
+                  onClick={() =>
+                    setMonAttacks((prev) => [
+                      ...prev,
+                      {
+                        id: `atk-${Date.now()}-${prev.length + 1}`,
+                        name: "",
+                        attackBonus: "5",
+                        damageFormula: "1d8 + 3",
+                        damageType: "slashing",
+                      },
+                    ])
+                  }
+                  className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-500/25 disabled:opacity-40"
+                >
+                  + Adicionar Ataque
+                </button>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] font-semibold text-stone-400">Nome do Ataque</span>
-                  <input
-                    type="text"
-                    value={monAtkName}
-                    onChange={(e) => setMonAtkName(e.target.value)}
-                    placeholder="Ex.: Mordida, Garra"
-                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-600"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] font-semibold text-stone-400">
-                    Bônus de Acerto (+Atq)
-                  </span>
-                  <input
-                    type="number"
-                    value={monAtkBonus}
-                    onChange={(e) => setMonAtkBonus(e.target.value)}
-                    placeholder="Ex.: 5 (1d20+5)"
-                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] font-semibold text-stone-400">Fórmula de Dano</span>
-                  <input
-                    type="text"
-                    value={monAtkDmg}
-                    onChange={(e) => setMonAtkDmg(e.target.value)}
-                    placeholder="Ex.: 1d8 + 3"
-                    className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-600"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] font-semibold text-stone-400">Tipo de Dano</span>
-                  <select
-                    value={monAtkType}
-                    onChange={(e) => setMonAtkType(e.target.value)}
-                    className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+              <div className="flex flex-col gap-2.5">
+                {monAttacks.map((atk, idx) => (
+                  <div
+                    key={atk.id}
+                    className="grid grid-cols-1 gap-2 border-t border-stone-800/70 pt-2 first:border-t-0 first:pt-0 sm:grid-cols-12"
                   >
-                    {DND5E_BASE_RULESET.damageTypes.map((dt) => (
-                      <option key={dt} value={dt}>
-                        {dt}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <label className="flex flex-col gap-1 sm:col-span-4">
+                      <span className="text-[10px] font-semibold text-stone-400">
+                        Nome do Ataque #{idx + 1}
+                      </span>
+                      <input
+                        type="text"
+                        value={atk.name}
+                        onChange={(e) =>
+                          setMonAttacks((prev) =>
+                            prev.map((row) =>
+                              row.id === atk.id ? { ...row, name: e.target.value } : row,
+                            ),
+                          )
+                        }
+                        placeholder="Ex.: Mordida, Grito Desafinado"
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder:text-stone-600"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 sm:col-span-2">
+                      <span className="text-[10px] font-semibold text-stone-400">
+                        Acerto (+Atq)
+                      </span>
+                      <input
+                        type="number"
+                        value={atk.attackBonus}
+                        onChange={(e) =>
+                          setMonAttacks((prev) =>
+                            prev.map((row) =>
+                              row.id === atk.id ? { ...row, attackBonus: e.target.value } : row,
+                            ),
+                          )
+                        }
+                        placeholder="5"
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 sm:col-span-3">
+                      <span className="text-[10px] font-semibold text-stone-400">
+                        Fórmula de Dano
+                      </span>
+                      <input
+                        type="text"
+                        value={atk.damageFormula}
+                        onChange={(e) =>
+                          setMonAttacks((prev) =>
+                            prev.map((row) =>
+                              row.id === atk.id ? { ...row, damageFormula: e.target.value } : row,
+                            ),
+                          )
+                        }
+                        placeholder="Ex.: 2d6 + 4"
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-600"
+                      />
+                    </label>
+                    <div className="flex items-end gap-1.5 sm:col-span-3">
+                      <label className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="text-[10px] font-semibold text-stone-400">Tipo</span>
+                        <select
+                          value={atk.damageType}
+                          onChange={(e) =>
+                            setMonAttacks((prev) =>
+                              prev.map((row) =>
+                                row.id === atk.id ? { ...row, damageType: e.target.value } : row,
+                              ),
+                            )
+                          }
+                          className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                        >
+                          {DND5E_BASE_RULESET.damageTypes.map((dt) => (
+                            <option key={dt} value={dt}>
+                              {dt}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {monAttacks.length > 1 && (
+                        <button
+                          type="button"
+                          title="Remover este ataque"
+                          onClick={() =>
+                            setMonAttacks((prev) => prev.filter((row) => row.id !== atk.id))
+                          }
+                          className="h-[30px] rounded-lg border border-stone-800 bg-stone-900 px-2 text-xs text-stone-400 hover:border-rose-500/40 hover:text-rose-300"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
