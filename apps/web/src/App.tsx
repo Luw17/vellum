@@ -2387,6 +2387,8 @@ export function App() {
                     characters={room.roomCharacters}
                     npcIds={room.npcIds}
                     combat={room.combat}
+                    ruleset={activeRuleset}
+                    proficiencyMode={activeCampaign?.settings.proficiencyMode}
                     classCatalog={effectiveCatalog}
                     catalogMonsters={monsterCatalog.monsters}
                     currentUsername={auth.user?.username}

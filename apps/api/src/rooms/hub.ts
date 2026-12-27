@@ -346,7 +346,7 @@ export class RoomHub {
         const npcSet = new Set(room.npcIds);
         const mergedCatalog = this.getEffectiveClassCatalog(room);
         const entries = Object.values(room.characters).map((char) => {
-          const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
+          const eff = computeEffectiveCharacter(room.ruleset ?? DND5E_BASE_RULESET, char, {
             classCatalog: mergedCatalog,
           });
           const initRoll = rollD20({
@@ -450,7 +450,7 @@ export class RoomHub {
         if (!char) return;
         const currentActorId = room.combat.entries[room.combat.turnIndex]?.characterId;
         const npcSet = new Set(room.npcIds);
-        const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
+        const eff = computeEffectiveCharacter(room.ruleset ?? DND5E_BASE_RULESET, char, {
           classCatalog: this.getEffectiveClassCatalog(room),
         });
         const init = rollD20({
@@ -536,8 +536,8 @@ export class RoomHub {
         if (currentActorId && room.characters[currentActorId]) {
           const actor = room.characters[currentActorId];
           if (actor) {
-            const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, actor, {
-              classCatalog: room.classCatalog,
+            const eff = computeEffectiveCharacter(room.ruleset ?? DND5E_BASE_RULESET, actor, {
+              classCatalog: this.getEffectiveClassCatalog(room),
             });
             const hooks = evaluateEffectHooks("onTurnStart", actor.activeEffects, eff.variables);
             for (const h of hooks) {
@@ -691,7 +691,7 @@ export class RoomHub {
           if (typeof msg.manualInitiative === "number" && !Number.isNaN(msg.manualInitiative)) {
             initTotal = Math.floor(msg.manualInitiative);
           } else {
-            const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, npc);
+            const eff = computeEffectiveCharacter(room.ruleset ?? DND5E_BASE_RULESET, npc);
             initTotal = rollD20({
               label: "Iniciativa",
               target: "roll:initiative",
@@ -781,7 +781,7 @@ export class RoomHub {
         }
         const target = room.characters[msg.characterId];
         if (!target) return;
-        const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, target, {
+        const eff = computeEffectiveCharacter(room.ruleset ?? DND5E_BASE_RULESET, target, {
           classCatalog: this.getEffectiveClassCatalog(room),
         });
         const applied = applyAssistedDamage(eff, msg.amount, msg.damageType);

@@ -237,11 +237,12 @@ export function SheetPanel({
                       </div>
                       <div className="text-[11px] text-stone-500">
                         d{def?.hitDie ?? 8} •{" "}
-                        {def?.features.filter(
-                          (f) =>
-                            entry.level >= f.minLevel &&
-                            (!f.subclassId || f.subclassId === entry.subclassId),
-                        ).length ?? 0}{" "}
+                        {def?.features.filter((f) => {
+                          const reqSub = f.requiredSubclassId ?? f.subclassId;
+                          return (
+                            entry.level >= f.minLevel && (!reqSub || reqSub === entry.subclassId)
+                          );
+                        }).length ?? 0}{" "}
                         habilidade(s) ativa(s)
                       </div>
                     </div>

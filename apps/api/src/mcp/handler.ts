@@ -1045,9 +1045,7 @@ export function handleMcpRequest(
         };
 
         // Validate through @vellum/core before persisting
-        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, patched, {
-          classCatalog: mergedClassCatalog,
-        });
+        const effective = computeForChar(patched);
         const saved = accounts.updateCharacter(user.id, created.id, patched) ?? patched;
         return { jsonrpc: "2.0", id, result: toolResult({ character: saved, effective }) };
       }
@@ -1079,9 +1077,7 @@ export function handleMcpRequest(
             ? normalizeProficiencies(patch.proficiencies)
             : existing.proficiencies,
         };
-        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, merged, {
-          classCatalog: mergedClassCatalog,
-        });
+        const effective = computeForChar(merged);
         const saved = accounts.updateCharacter(user.id, existing.id, merged);
         return { jsonrpc: "2.0", id, result: toolResult({ character: saved, effective }) };
       }
@@ -1122,9 +1118,7 @@ export function handleMcpRequest(
           ...existing,
           activeEffects: [effect, ...existing.activeEffects],
         };
-        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
-          classCatalog: mergedClassCatalog,
-        });
+        const effective = computeForChar(updated);
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ effect, effective }) };
       }
@@ -1147,8 +1141,11 @@ export function handleMcpRequest(
           tags: rawAction.tags ?? ["weapon", "melee"],
           attackBonusFormula: rawAction.attackBonusFormula,
           criticalThreshold: rawAction.criticalThreshold ?? 20,
+          saveAttribute: rawAction.saveAttribute,
+          saveDcFormula: rawAction.saveDcFormula,
           damageFormula: rawAction.damageFormula,
           damageType: rawAction.damageType,
+          damageParts: rawAction.damageParts,
           description: rawAction.description,
         };
         const updated: BaseCharacter = {
@@ -1182,9 +1179,7 @@ export function handleMcpRequest(
           ...existing,
           equipment: [item, ...(existing.equipment ?? [])],
         };
-        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
-          classCatalog: mergedClassCatalog,
-        });
+        const effective = computeForChar(updated);
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ item, effective }) };
       }
@@ -1193,11 +1188,7 @@ export function handleMcpRequest(
         const expr = String(args.expression ?? "");
         const charId = typeof args.characterId === "string" ? args.characterId : undefined;
         const char = charId ? accounts.getCharacter(user.id, charId) : null;
-        const eff = char
-          ? computeEffectiveCharacter(DND5E_BASE_RULESET, char, {
-              classCatalog: mergedClassCatalog,
-            })
-          : undefined;
+        const eff = char ? computeForChar(char) : undefined;
         const rolled = evaluateFormula(expr, {
           context: eff?.variables,
           diceVars: eff?.diceVars,
@@ -1285,9 +1276,7 @@ export function handleMcpRequest(
         if (spellsDb) {
           updated = syncItemGrantedSpells(updated, spellsDb.list());
         }
-        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
-          classCatalog: mergedClassCatalog,
-        });
+        const effective = computeForChar(updated);
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ item: newInstance, effective }) };
       }
@@ -1513,9 +1502,7 @@ export function handleMcpRequest(
           spellcasting: nextSpellcasting,
           resources: nextResources,
         };
-        const effective = computeEffectiveCharacter(DND5E_BASE_RULESET, updated, {
-          classCatalog: mergedClassCatalog,
-        });
+        const effective = computeForChar(updated);
         accounts.updateCharacter(user.id, existing.id, updated);
         return { jsonrpc: "2.0", id, result: toolResult({ feat: charFeat, effective }) };
       }

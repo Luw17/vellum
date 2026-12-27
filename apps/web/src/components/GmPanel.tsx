@@ -5,6 +5,8 @@ import {
   type CombatState,
   DND5E_BASE_RULESET,
   type Effect,
+  type ProficiencyMode,
+  type Ruleset,
   computeEffectiveCharacter,
 } from "@vellum/core";
 import { useState } from "react";
@@ -18,6 +20,8 @@ interface GmPanelProps {
   characters: Record<string, BaseCharacter>;
   npcIds: string[];
   combat: CombatState;
+  ruleset?: Ruleset;
+  proficiencyMode?: ProficiencyMode;
   classCatalog: Record<string, ClassDefinition>;
   catalogMonsters: CatalogMonster[];
   currentUsername?: string;
@@ -63,6 +67,8 @@ export function GmPanel({
   characters,
   npcIds,
   combat,
+  ruleset = DND5E_BASE_RULESET,
+  proficiencyMode,
   classCatalog,
   catalogMonsters,
   currentUsername,
@@ -659,7 +665,10 @@ export function GmPanel({
           </p>
         ) : (
           charList.map((char) => {
-            const eff = computeEffectiveCharacter(DND5E_BASE_RULESET, char, { classCatalog });
+            const eff = computeEffectiveCharacter(ruleset, char, {
+              classCatalog,
+              proficiencyMode,
+            });
             const isSelected = selectedCharId === char.id;
             const isNpc = npcSet.has(char.id);
             const isOnline = !isNpc && onlineCharIds.has(char.id);
