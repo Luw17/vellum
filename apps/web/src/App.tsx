@@ -2264,6 +2264,7 @@ export function App() {
                 {activeTab === "buffs" && (
                   <BuffsPanel
                     effects={character.activeEffects}
+                    damageTypes={activeRuleset.damageTypes}
                     onToggleEffect={handleToggleEffect}
                     onRemoveEffect={handleRemoveEffect}
                     onAddEffect={handleAddEffect}

@@ -1,7 +1,9 @@
 import {
+  DND5E_BASE_RULESET,
   DND5E_STANDARD_CONDITIONS,
   type DurationType,
   type Effect,
+  type Modifier,
   type ModifierPhase,
 } from "@vellum/core";
 import { useState } from "react";
@@ -10,6 +12,7 @@ import { InfoIcon } from "./VellumIcons.js";
 
 interface BuffsPanelProps {
   effects: Effect[];
+  damageTypes?: string[];
   onToggleEffect: (effectId: string) => void;
   onRemoveEffect: (effectId: string) => void;
   onAddEffect: (effect: Effect) => void;
@@ -23,48 +26,102 @@ const DURATION_LABEL: Record<DurationType, string> = {
   concentration: "Conc.",
 };
 
+const TARGET_LABEL: Record<string, string> = {
+  "roll:attack": "Ataque",
+  "roll:damage": "Dano",
+  "roll:critThreshold": "Margem Crítico",
+  "combat:ac": "CA",
+  "combat:initiative": "Iniciativa",
+  "combat:speed": "Deslocamento",
+  "resource:hp.max": "HP Máximo",
+  "attr:str": "Força",
+  "attr:dex": "Destreza",
+  "attr:con": "Constituição",
+  "attr:int": "Inteligência",
+  "attr:wis": "Sabedoria",
+  "attr:cha": "Carisma",
+  "save.all": "Todas Salvaguardas",
+  "save.str": "Salv. FOR",
+  "save.dex": "Salv. DES",
+  "save.con": "Salv. CON",
+  "save.int": "Salv. INT",
+  "save.wis": "Salv. SAB",
+  "save.cha": "Salv. CAR",
+};
+
+interface DraftModifier {
+  id: string;
+  target: string;
+  phase: ModifierPhase;
+  formula: string;
+  damageType: string;
+}
+
+function makeEmptyDraft(idx: number): DraftModifier {
+  return {
+    id: `draft-${Date.now()}-${idx}`,
+    target: "roll:damage",
+    phase: "flat",
+    formula: "1d4",
+    damageType: "",
+  };
+}
+
 export function BuffsPanel({
   effects,
+  damageTypes = DND5E_BASE_RULESET.damageTypes,
   onToggleEffect,
   onRemoveEffect,
   onAddEffect,
 }: BuffsPanelProps) {
   const [buffName, setBuffName] = useState("");
-  const [buffTarget, setBuffTarget] = useState("roll:damage");
-  const [buffPhase, setBuffPhase] = useState<ModifierPhase>("flat");
-  const [buffFormula, setBuffFormula] = useState("1d4");
+  const [buffDuration, setBuffDuration] = useState<DurationType>("permanent");
+  const [buffDurationCount, setBuffDurationCount] = useState("3");
   const [buffTags, setBuffTags] = useState("");
-  const [buffDuration, setBuffDuration] = useState<DurationType>("rounds");
+  const [startEnabled, setStartEnabled] = useState(true);
+  const [draftMods, setDraftMods] = useState<DraftModifier[]>([makeEmptyDraft(1)]);
 
   const handleCreateBuff = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!buffName.trim() || !buffFormula.trim()) return;
+    if (!buffName.trim()) return;
+
     const requireTags = buffTags
       .split(",")
       .map((t) => t.trim())
       .filter(Boolean);
 
+    const modifiers: Modifier[] = draftMods
+      .filter((m) => m.formula.trim())
+      .map((m) => ({
+        target: m.target,
+        phase: m.phase,
+        formula: m.formula.trim(),
+        ...(m.target === "roll:critThreshold" && m.phase === "override"
+          ? { overrideOp: "max" as const }
+          : {}),
+        ...(m.target === "roll:damage" && m.damageType ? { damageType: m.damageType } : {}),
+        ...(requireTags.length > 0 ? { requireTags } : {}),
+      }));
+
+    if (modifiers.length === 0) return;
+
+    const remainingNum = Math.max(1, Number.parseInt(buffDurationCount, 10) || 1);
+
     onAddEffect({
       id: `buff-${Date.now()}`,
       name: buffName.trim(),
       source: "buff:custom",
-      enabled: true,
+      enabled: startEnabled,
       duration: {
         type: buffDuration,
-        remaining: buffDuration === "rounds" || buffDuration === "turns" ? 3 : undefined,
+        remaining: buffDuration === "rounds" || buffDuration === "turns" ? remainingNum : undefined,
       },
-      modifiers: [
-        {
-          target: buffTarget,
-          phase: buffPhase,
-          formula: buffFormula.trim(),
-          requireTags: requireTags.length > 0 ? requireTags : undefined,
-        },
-      ],
+      modifiers,
     });
 
     setBuffName("");
     setBuffTags("");
+    setDraftMods([makeEmptyDraft(1)]);
   };
 
   const handleToggleCondition = (conditionId: string) => {
@@ -124,7 +181,7 @@ export function BuffsPanel({
             <h2 className="text-xs font-bold uppercase tracking-wider text-stone-300">
               Buffs, Debuffs & Efeitos ({effects.length})
             </h2>
-            <Tooltip content="Ligue ou desligue efeitos com preview instantâneo na ficha. Efeitos com duração em Turnos ou Rodadas expiram automaticamente durante o combate.">
+            <Tooltip content="Ligue ou desligue efeitos com preview instantâneo na ficha. Buffs em Ataque ou Dano também aparecem como checkboxes modulares na aba Combate.">
               <span className="cursor-help text-stone-500 hover:text-stone-300">
                 <InfoIcon />
               </span>
@@ -155,15 +212,21 @@ export function BuffsPanel({
                       </span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1">
-                      {eff.modifiers.map((mod, idx) => (
-                        <span
-                          key={`${eff.id}-mod-${idx}`}
-                          className="rounded bg-stone-900 px-1.5 py-0.5 font-mono text-[10px] text-stone-400"
-                        >
-                          {mod.target}: {mod.formula}
-                          {mod.requireTags ? ` [${mod.requireTags.join(",")}]` : ""}
-                        </span>
-                      ))}
+                      {eff.modifiers.map((mod, idx) => {
+                        const isNeg = mod.formula.trim().startsWith("-");
+                        return (
+                          <span
+                            key={`${eff.id}-mod-${idx}`}
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                              isNeg ? "bg-rose-500/15 text-rose-200" : "bg-stone-900 text-stone-300"
+                            }`}
+                          >
+                            {TARGET_LABEL[mod.target] ?? mod.target}: {mod.formula}
+                            {mod.damageType ? ` (${mod.damageType})` : ""}
+                            {mod.requireTags ? ` [${mod.requireTags.join(",")}]` : ""}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -179,16 +242,15 @@ export function BuffsPanel({
                     >
                       {eff.enabled ? "ON" : "OFF"}
                     </button>
-                    {eff.source === "buff:custom" && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveEffect(eff.id)}
-                        aria-label={`Remover ${eff.name}`}
-                        className="rounded-lg bg-stone-900 px-1.5 py-1 text-xs text-stone-500 hover:text-rose-400"
-                      >
-                        ×
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => onRemoveEffect(eff.id)}
+                      aria-label={`Remover ${eff.name}`}
+                      title="Remover efeito"
+                      className="rounded-lg bg-stone-900 px-1.5 py-1 text-xs text-stone-500 hover:text-rose-400"
+                    >
+                      ×
+                    </button>
                   </div>
                 </div>
               ))
@@ -196,84 +258,276 @@ export function BuffsPanel({
           </div>
         </div>
 
-        {/* Right (5 cols): Create New Buff */}
+        {/* Right (5 cols): Create New Buff / Debuff */}
         <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4 lg:col-span-5">
           <div className="flex items-center gap-1.5">
             <h2 className="text-xs font-bold uppercase tracking-wider text-stone-300">
-              Criar Novo Buff / Debuff
+              Criar Buff / Debuff
             </h2>
-            <Tooltip content="Ordem fixa do pipeline: Base → Flat (soma/dados extras) → Mult (multiplicador) → Override (valor fixo ou limite).">
+            <Tooltip content="Para BUFF use valores positivos (+2, 1d4, +3d6). Para DEBUFF basta colocar sinal negativo (-2, -1d4, -5). Efeitos de Ataque ou Dano aparecem como checkboxes rápidos na aba Combate.">
               <span className="cursor-help text-stone-500 hover:text-stone-300">
                 <InfoIcon />
               </span>
             </Tooltip>
           </div>
+          <p className="mt-1 text-[11px] text-stone-400">
+            Use valores positivos (<code className="text-emerald-300">+2</code>,{" "}
+            <code className="text-emerald-300">1d4</code>) para <strong>buff</strong> ou negativos (
+            <code className="text-rose-300">-2</code>, <code className="text-rose-300">-1d4</code>)
+            para <strong>debuff</strong>.
+          </p>
 
-          <form onSubmit={handleCreateBuff} className="mt-3 flex flex-col gap-2.5">
-            <input
-              type="text"
-              value={buffName}
-              onChange={(e) => setBuffName(e.target.value)}
-              placeholder="Nome (ex.: Inspiração Bárdica)"
-              required
-              className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={buffTarget}
-                onChange={(e) => setBuffTarget(e.target.value)}
-                className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
-              >
-                <option value="roll:attack">Ataque</option>
-                <option value="roll:damage">Dano</option>
-                <option value="combat:ac">CA</option>
-                <option value="save">Salvaguardas</option>
-                <option value="skill">Perícias</option>
-                <option value="attr:str">Força</option>
-              </select>
-              <select
-                value={buffPhase}
-                onChange={(e) => setBuffPhase(e.target.value as ModifierPhase)}
-                className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
-              >
-                <option value="flat">Flat (+)</option>
-                <option value="mult">Mult (×)</option>
-                <option value="base">Base</option>
-                <option value="override">Override</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
+          <form onSubmit={handleCreateBuff} className="mt-3 flex flex-col gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                Nome do Efeito *
+              </span>
               <input
                 type="text"
-                value={buffFormula}
-                onChange={(e) => setBuffFormula(e.target.value)}
-                placeholder="Fórmula (ex.: 1d4 ou 2)"
-                className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100"
+                value={buffName}
+                onChange={(e) => setBuffName(e.target.value)}
+                placeholder="Ex.: Bênção, Fúria, Maldição, Ataque Furtivo"
+                required
+                className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-600"
               />
-              <select
-                value={buffDuration}
-                onChange={(e) => setBuffDuration(e.target.value as DurationType)}
-                className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
-              >
-                <option value="rounds">Rodadas</option>
-                <option value="turns">Turnos</option>
-                <option value="concentration">Concentração</option>
-                <option value="scene">Cena</option>
-                <option value="permanent">Permanente</option>
-              </select>
+            </label>
+
+            {/* Modifiers list */}
+            <div className="flex flex-col gap-2 rounded-xl border border-stone-800 bg-stone-950/70 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  Efeitos / Modificadores ({draftMods.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDraftMods((prev) => [...prev, makeEmptyDraft(prev.length + 1)])}
+                  className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
+                >
+                  + Adicionar efeito
+                </button>
+              </div>
+
+              {draftMods.map((mod, idx) => (
+                <div
+                  key={mod.id}
+                  className="flex flex-col gap-2 border-t border-stone-800/80 pt-2 first:border-t-0 first:pt-0"
+                >
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold text-stone-400">
+                        O que altera {draftMods.length > 1 ? `#${idx + 1}` : ""}
+                      </span>
+                      <select
+                        value={mod.target}
+                        onChange={(e) =>
+                          setDraftMods((prev) =>
+                            prev.map((m) =>
+                              m.id === mod.id ? { ...m, target: e.target.value } : m,
+                            ),
+                          )
+                        }
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-100"
+                      >
+                        <optgroup label="Combate">
+                          <option value="roll:attack">Ataque (Acerto)</option>
+                          <option value="roll:damage">Dano</option>
+                          <option value="roll:critThreshold">Margem de Crítico (ex.: 19)</option>
+                          <option value="combat:ac">CA (Classe de Armadura)</option>
+                          <option value="combat:initiative">Iniciativa</option>
+                          <option value="combat:speed">Deslocamento (m)</option>
+                          <option value="resource:hp.max">HP Máximo</option>
+                        </optgroup>
+                        <optgroup label="Atributos">
+                          <option value="attr:str">Força (FOR)</option>
+                          <option value="attr:dex">Destreza (DES)</option>
+                          <option value="attr:con">Constituição (CON)</option>
+                          <option value="attr:int">Inteligência (INT)</option>
+                          <option value="attr:wis">Sabedoria (SAB)</option>
+                          <option value="attr:cha">Carisma (CAR)</option>
+                        </optgroup>
+                        <optgroup label="Salvaguardas">
+                          <option value="save.all">Todas as Salvaguardas</option>
+                          <option value="save.str">Salvaguarda de FOR</option>
+                          <option value="save.dex">Salvaguarda de DES</option>
+                          <option value="save.con">Salvaguarda de CON</option>
+                          <option value="save.int">Salvaguarda de INT</option>
+                          <option value="save.wis">Salvaguarda de SAB</option>
+                          <option value="save.cha">Salvaguarda de CAR</option>
+                        </optgroup>
+                      </select>
+                    </label>
+
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold text-stone-400">Como aplica</span>
+                      <select
+                        value={mod.phase}
+                        onChange={(e) =>
+                          setDraftMods((prev) =>
+                            prev.map((m) =>
+                              m.id === mod.id
+                                ? { ...m, phase: e.target.value as ModifierPhase }
+                                : m,
+                            ),
+                          )
+                        }
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-100"
+                      >
+                        <option value="flat">Somar / Subtrair (+ / -)</option>
+                        <option value="override">Substituir (Valor fixo)</option>
+                        <option value="mult">Multiplicar (×)</option>
+                        <option value="base">Nova Base</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="flex items-end gap-2">
+                    <label className="flex flex-1 flex-col gap-1">
+                      <span className="text-[10px] font-semibold text-stone-400">
+                        Valor / Fórmula{" "}
+                        <span className="font-normal text-stone-500">
+                          (use &ldquo;-&rdquo; para debuff)
+                        </span>
+                      </span>
+                      <input
+                        type="text"
+                        value={mod.formula}
+                        onChange={(e) =>
+                          setDraftMods((prev) =>
+                            prev.map((m) =>
+                              m.id === mod.id ? { ...m, formula: e.target.value } : m,
+                            ),
+                          )
+                        }
+                        placeholder={
+                          mod.phase === "override"
+                            ? "Ex.: 19"
+                            : mod.phase === "mult"
+                              ? "Ex.: 2 ou 0.5"
+                              : "Ex.: 1d4, +2, -1d4, -5"
+                        }
+                        className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder:text-stone-600"
+                      />
+                    </label>
+
+                    {mod.target === "roll:damage" && (
+                      <label className="flex w-32 flex-col gap-1">
+                        <span className="text-[10px] font-semibold text-stone-400">
+                          Tipo de Dano
+                        </span>
+                        <select
+                          value={mod.damageType}
+                          onChange={(e) =>
+                            setDraftMods((prev) =>
+                              prev.map((m) =>
+                                m.id === mod.id ? { ...m, damageType: e.target.value } : m,
+                              ),
+                            )
+                          }
+                          className="rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                        >
+                          <option value="">Da arma</option>
+                          {damageTypes.map((dt) => (
+                            <option key={dt} value={dt}>
+                              {dt}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    {draftMods.length > 1 && (
+                      <button
+                        type="button"
+                        title="Remover modificador"
+                        onClick={() => setDraftMods((prev) => prev.filter((m) => m.id !== mod.id))}
+                        className="h-[30px] rounded-lg border border-stone-800 bg-stone-900 px-2 text-xs text-stone-400 hover:border-rose-500/40 hover:text-rose-300"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
-            <input
-              type="text"
-              value={buffTags}
-              onChange={(e) => setBuffTags(e.target.value)}
-              placeholder="Tags exigidas (opcional: melee, weapon)"
-              className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100"
-            />
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Duração
+                </span>
+                <select
+                  value={buffDuration}
+                  onChange={(e) => setBuffDuration(e.target.value as DurationType)}
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200"
+                >
+                  <option value="permanent">Permanente / Toggle</option>
+                  <option value="concentration">Concentração</option>
+                  <option value="scene">Cena</option>
+                  <option value="rounds">Rodadas</option>
+                  <option value="turns">Turnos</option>
+                </select>
+              </label>
+
+              {buffDuration === "rounds" || buffDuration === "turns" ? (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Qtd. de {buffDuration === "rounds" ? "Rodadas" : "Turnos"}
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={buffDurationCount}
+                    onChange={(e) => setBuffDurationCount(e.target.value)}
+                    className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100"
+                  />
+                </label>
+              ) : (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Tags exigidas (opcional)
+                  </span>
+                  <input
+                    type="text"
+                    value={buffTags}
+                    onChange={(e) => setBuffTags(e.target.value)}
+                    placeholder="Ex.: melee, ranged, weapon"
+                    className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-600"
+                  />
+                </label>
+              )}
+            </div>
+
+            {(buffDuration === "rounds" || buffDuration === "turns") && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Tags exigidas (opcional)
+                </span>
+                <input
+                  type="text"
+                  value={buffTags}
+                  onChange={(e) => setBuffTags(e.target.value)}
+                  placeholder="Ex.: melee, ranged, weapon"
+                  className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-600"
+                />
+              </label>
+            )}
+
+            <label className="flex items-center gap-2 text-xs text-stone-300">
+              <input
+                type="checkbox"
+                checked={startEnabled}
+                onChange={(e) => setStartEnabled(e.target.checked)}
+                className="accent-amber-500"
+              />
+              Começar ativo (desmarque para deixar como checkbox opcional no Combate)
+            </label>
+
             <button
               type="submit"
               className="rounded-xl bg-amber-500 py-2.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
             >
-              + Adicionar Buff à Ficha
+              + Adicionar Efeito à Ficha
             </button>
           </form>
         </div>
