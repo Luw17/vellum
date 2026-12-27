@@ -75,6 +75,7 @@ const createCampaignSchema = z.object({
     .object({
       defaultMaxAttunements: z.number().int().min(0).max(10).optional(),
       useXp: z.boolean().optional(),
+      proficiencyMode: z.enum(["total_level", "highest_class"]).optional(),
     })
     .optional(),
 });
@@ -90,6 +91,7 @@ const patchCampaignSchema = z.object({
     .object({
       defaultMaxAttunements: z.number().int().min(0).max(10).optional(),
       useXp: z.boolean().optional(),
+      proficiencyMode: z.enum(["total_level", "highest_class"]).optional(),
     })
     .optional(),
   addSkill: z

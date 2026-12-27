@@ -350,8 +350,15 @@ export function App() {
       computeEffectiveCharacter(activeRuleset, character, {
         classCatalog: effectiveCatalog,
         defaultMaxAttunements: activeCampaign?.settings.defaultMaxAttunements ?? 3,
+        proficiencyMode: activeCampaign?.settings.proficiencyMode,
       }),
-    [activeRuleset, character, effectiveCatalog, activeCampaign?.settings.defaultMaxAttunements],
+    [
+      activeRuleset,
+      character,
+      effectiveCatalog,
+      activeCampaign?.settings.defaultMaxAttunements,
+      activeCampaign?.settings.proficiencyMode,
+    ],
   );
 
   const allEffects = useMemo(

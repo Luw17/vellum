@@ -15,12 +15,14 @@ import type {
   EffectiveSkill,
   FormulaContext,
   ProficiencyLevel,
+  ProficiencyMode,
   Ruleset,
 } from "./types.js";
 
 export interface ComputeCharacterOptions {
   classCatalog?: Record<string, ClassDefinition>;
   defaultMaxAttunements?: number;
+  proficiencyMode?: ProficiencyMode;
 }
 
 export function collectCharacterEffects(
@@ -99,18 +101,31 @@ export function computeEffectiveCharacter(
 ): EffectiveCharacter {
   const allEffects = collectCharacterEffects(base, options.classCatalog);
   const totalLevel = base.classes.reduce((sum, entry) => sum + Math.max(0, entry.level), 0);
+  const maxClassLevel = base.classes.reduce(
+    (max, entry) => Math.max(max, Math.max(0, entry.level)),
+    0,
+  );
 
-  // Seed variables with level and per-class levels
+  // Seed variables with level, highest single-class level, and per-class levels
   const variables: FormulaContext = {
     level: totalLevel,
+    maxClassLevel,
   };
   for (const entry of base.classes) {
     variables[`class.${entry.classId}.level`] =
       (variables[`class.${entry.classId}.level`] ?? 0) + entry.level;
   }
 
-  const pbEval = evaluateFormula(ruleset.proficiencyBonusFormula, {
-    context: { ...variables, level: Math.max(1, totalLevel) },
+  const pbFormula =
+    options.proficiencyMode === "highest_class"
+      ? "ceil(@maxClassLevel / 4) + 1"
+      : ruleset.proficiencyBonusFormula;
+  const pbEval = evaluateFormula(pbFormula, {
+    context: {
+      ...variables,
+      level: Math.max(1, totalLevel),
+      maxClassLevel: Math.max(1, maxClassLevel),
+    },
   });
   const proficiencyBonus = Math.floor(pbEval.total);
   variables.pb = proficiencyBonus;

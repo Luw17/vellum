@@ -470,9 +470,13 @@ export interface Effect {
   disadvantageTags?: string[];
 }
 
+export type ProficiencyMode = "total_level" | "highest_class";
+
 export interface CampaignSettings {
   defaultMaxAttunements: number;
   useXp: boolean;
+  /** "total_level" (D&D 5e default: ceil(@level / 4) + 1) or "highest_class" (ceil(@maxClassLevel / 4) + 1) */
+  proficiencyMode?: ProficiencyMode;
 }
 
 export interface CampaignPermissions {

@@ -293,6 +293,40 @@ export function CampaignSettingsPanel({
                   {campaign.settings.useXp ? "Ativado" : "Desativado"}
                 </button>
               </div>
+
+              <div className="flex flex-col gap-2 rounded-xl bg-stone-950 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="text-xs font-semibold text-stone-200">
+                    Bônus de Proficiência (PB)
+                  </div>
+                  <div className="text-[11px] text-stone-500">
+                    Padrão 5e soma todas as classes (
+                    <code className="text-amber-300/90">@level</code>
+                    ). Em mesas gestalt/paralelas, use a classe mais alta (
+                    <code className="text-amber-300/90">@maxClassLevel</code>).
+                  </div>
+                </div>
+                <select
+                  disabled={!canEditRules}
+                  value={campaign.settings.proficiencyMode ?? "total_level"}
+                  onChange={(e) =>
+                    void runPatch(
+                      {
+                        settings: {
+                          proficiencyMode: e.target.value as "total_level" | "highest_class",
+                        },
+                      },
+                      e.target.value === "highest_class"
+                        ? "PB configurado pela classe mais alta (@maxClassLevel)."
+                        : "PB configurado pelo nível total (padrão 5e).",
+                    )
+                  }
+                  className="shrink-0 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs font-semibold text-stone-100 disabled:opacity-60"
+                >
+                  <option value="total_level">Nível Total (Padrão 5e)</option>
+                  <option value="highest_class">Classe Mais Alta (@maxClassLevel)</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>

@@ -110,7 +110,7 @@ Este documento descreve **tudo o que o servidor MCP do Vellum consegue criar, co
 ## 3. Fórmulas, Variáveis e Alvos do Motor (`@vellum/core`)
 
 - **Atributos:** `@str`, `@dex`, `@con`, `@int`, `@wis`, `@cha` e modificadores `@str.mod` … `@cha.mod`
-- **Progressão:** `@level`, `@pb`, `@class.<classId>`, `@spell.mod`
+- **Progressão:** `@level` (soma de todas as classes), `@maxClassLevel` (maior nível entre as classes — usado quando `campaign.settings.proficiencyMode === "highest_class"`), `@pb`, `@class.<classId>`, `@spell.mod`
 - **Dados progressivos de classe:** `@die.<id>` (ex.: `2@die.morsel + @con.mod`)
 - **Funções:** `max(a, b)`, `min(a, b)`, `floor(x)`, `ceil(x)`
 - **Alvos (`target`) de `Modifier`:**

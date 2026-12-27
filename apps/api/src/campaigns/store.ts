@@ -142,6 +142,11 @@ export class CampaignStore {
     const id = `camp-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
     const joinCode = generateJoinCode(new Set(this.joinCodeIndex.keys()));
     const ruleset = structuredClone(DND5E_BASE_RULESET);
+    const proficiencyMode = input.settings?.proficiencyMode ?? "total_level";
+    ruleset.proficiencyBonusFormula =
+      proficiencyMode === "highest_class"
+        ? "ceil(@maxClassLevel / 4) + 1"
+        : DND5E_BASE_RULESET.proficiencyBonusFormula;
     const classCatalog = structuredClone(STARTER_CLASS_CATALOG);
 
     // Create the dedicated Session Room linked to this Campaign
@@ -169,6 +174,7 @@ export class CampaignStore {
       settings: {
         defaultMaxAttunements: input.settings?.defaultMaxAttunements ?? 3,
         useXp: input.settings?.useXp ?? true,
+        proficiencyMode,
       },
       ruleset,
       classCatalog,
@@ -223,6 +229,12 @@ export class CampaignStore {
         ...camp.settings,
         ...input.settings,
       };
+      if (input.settings.proficiencyMode) {
+        camp.ruleset.proficiencyBonusFormula =
+          input.settings.proficiencyMode === "highest_class"
+            ? "ceil(@maxClassLevel / 4) + 1"
+            : DND5E_BASE_RULESET.proficiencyBonusFormula;
+      }
     }
     if (input.addSkill) {
       const exists = camp.ruleset.skills.some((s) => s.id === input.addSkill?.id);

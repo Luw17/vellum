@@ -183,4 +183,30 @@ describe("Core Mechanics: requiredSubclassId, roll:critThreshold, maximizeDice &
     expect(res2.batchResults).toHaveLength(2);
     expect(res2.batchResults?.[0]?.dice[0]?.sides).toBe(20);
   });
+
+  it("exposes @maxClassLevel and supports proficiencyMode 'highest_class' vs 'total_level'", () => {
+    const gestaltChar: BaseCharacter = {
+      ...makeChar("capuz_vermelho", 5),
+      classes: [
+        { classId: "fighter", level: 5 },
+        { classId: "rogue", level: 5 },
+        { classId: "wizard", level: 5 },
+        { classId: "cleric", level: 5 },
+      ],
+    };
+
+    const totalPb = computeEffectiveCharacter(DND5E_BASE_RULESET, gestaltChar, {
+      proficiencyMode: "total_level",
+    });
+    expect(totalPb.variables.level).toBe(20);
+    expect(totalPb.variables.maxClassLevel).toBe(5);
+    expect(totalPb.proficiencyBonus).toBe(6);
+
+    const highestPb = computeEffectiveCharacter(DND5E_BASE_RULESET, gestaltChar, {
+      proficiencyMode: "highest_class",
+    });
+    expect(highestPb.variables.level).toBe(20);
+    expect(highestPb.variables.maxClassLevel).toBe(5);
+    expect(highestPb.proficiencyBonus).toBe(3);
+  });
 });

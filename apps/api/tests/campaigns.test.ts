@@ -36,7 +36,11 @@ describe("Campaigns, table rules, and linked sheets/sessions (/api/campaigns)", 
     const camp = (createCamp.json() as { campaign: Campaign }).campaign;
     expect(camp.joinCode).toHaveLength(6);
     expect(camp.sessionRoomCode).toHaveLength(6);
-    expect(camp.settings).toEqual({ defaultMaxAttunements: 4, useXp: false });
+    expect(camp.settings).toEqual({
+      defaultMaxAttunements: 4,
+      useXp: false,
+      proficiencyMode: "total_level",
+    });
 
     // 2. Player joins using joinCode
     const joinRes = await app.inject({
