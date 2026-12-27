@@ -112,6 +112,10 @@ export function InventoryPanel({
   const [noteCat, setNoteCat] = useState<CharacterNoteCategory>("general");
   const [noteContent, setNoteContent] = useState("");
   const [noteFilter, setNoteFilter] = useState<"all" | CharacterNoteCategory>("all");
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editNoteTitle, setEditNoteTitle] = useState("");
+  const [editNoteCat, setEditNoteCat] = useState<CharacterNoteCategory>("general");
+  const [editNoteContent, setEditNoteContent] = useState("");
 
   if (mode === "bag") {
     const filtered = inventory.filter((item) => {
@@ -721,31 +725,114 @@ export function InventoryPanel({
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
-            {filteredNotes.map((note) => (
-              <article
-                key={note.id}
-                className="rounded-xl border border-stone-800 bg-stone-950/90 p-3.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-stone-100">{note.title}</h3>
-                    <span className="text-[10px] uppercase tracking-wider text-amber-400">
-                      {NOTE_CAT_LABEL[note.category]}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveNote(note.id)}
-                    className="text-xs text-stone-500 hover:text-rose-400"
-                  >
-                    ×
-                  </button>
-                </div>
-                <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-stone-300">
-                  {note.content}
-                </p>
-              </article>
-            ))}
+            {filteredNotes.map((note) => {
+              const isEditing = editingNoteId === note.id;
+              return (
+                <article
+                  key={note.id}
+                  className="rounded-xl border border-stone-800 bg-stone-950/90 p-3.5"
+                >
+                  {isEditing ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!editNoteTitle.trim() || !editNoteContent.trim()) return;
+                        onUpsertNote({
+                          id: note.id,
+                          title: editNoteTitle.trim(),
+                          category: editNoteCat,
+                          content: editNoteContent.trim(),
+                        });
+                        setEditingNoteId(null);
+                      }}
+                      className="flex flex-col gap-2"
+                    >
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="text"
+                          value={editNoteTitle}
+                          onChange={(e) => setEditNoteTitle(e.target.value)}
+                          required
+                          className="min-w-[10rem] flex-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-bold text-stone-100"
+                        />
+                        <select
+                          value={editNoteCat}
+                          onChange={(e) => setEditNoteCat(e.target.value as CharacterNoteCategory)}
+                          className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-xs text-stone-200"
+                        >
+                          {(Object.keys(NOTE_CAT_LABEL) as CharacterNoteCategory[]).map((k) => (
+                            <option key={k} value={k}>
+                              {NOTE_CAT_LABEL[k]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <textarea
+                        rows={8}
+                        value={editNoteContent}
+                        onChange={(e) => setEditNoteContent(e.target.value)}
+                        required
+                        className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-2 text-xs leading-relaxed text-stone-100"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingNoteId(null)}
+                          className="rounded-lg border border-stone-700 px-3 py-1 text-xs font-semibold text-stone-300 hover:bg-stone-800"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="rounded-lg bg-amber-500 px-3.5 py-1 text-xs font-bold text-stone-950 hover:bg-amber-400"
+                        >
+                          Salvar Alterações
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-stone-100">{note.title}</h3>
+                          <span className="text-[10px] uppercase tracking-wider text-amber-400">
+                            {NOTE_CAT_LABEL[note.category]}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteId(note.id);
+                              setEditNoteTitle(note.title);
+                              setEditNoteCat(note.category);
+                              setEditNoteContent(note.content);
+                            }}
+                            className="rounded-md bg-stone-800 px-2 py-0.5 text-[11px] font-semibold text-stone-300 hover:bg-stone-700 hover:text-amber-300"
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingNoteId === note.id) setEditingNoteId(null);
+                              onRemoveNote(note.id);
+                            }}
+                            title="Remover anotação"
+                            className="rounded-md px-1.5 py-0.5 text-xs text-stone-500 hover:bg-rose-500/15 hover:text-rose-400"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                      <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-stone-300">
+                        {note.content}
+                      </p>
+                    </>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
