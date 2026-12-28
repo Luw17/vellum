@@ -590,6 +590,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       grantedCollections: parsed.data.grantedCollections as never,
       grantedCollectionsActivation: parsed.data.grantedCollectionsActivation,
     });
+    hub.broadcastInvalidateAll("items");
     return reply.status(201).send({ item });
   });
 
@@ -603,6 +604,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (status === "forbidden") {
       return reply.status(403).send({ error: "Sem permissão para remover este item." });
     }
+    hub.broadcastInvalidateAll("items");
     return reply.status(204).send();
   });
 
@@ -659,6 +661,31 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (response === null) {
       return reply.status(202).send();
     }
+    if (body.method === "tools/call" && !response.error) {
+      const toolName = String(body.params?.name ?? "");
+      const resObj = response.result as { isError?: boolean } | undefined;
+      if (!resObj?.isError) {
+        if (toolName.includes("catalog_item")) hub.broadcastInvalidateAll("items");
+        else if (toolName.includes("catalog_spell")) hub.broadcastInvalidateAll("spells");
+        else if (toolName.includes("catalog_class")) hub.broadcastInvalidateAll("classes");
+        else if (toolName.includes("catalog_race")) hub.broadcastInvalidateAll("races");
+        else if (toolName.includes("catalog_feat")) hub.broadcastInvalidateAll("feats");
+        else if (toolName.includes("catalog_monster")) hub.broadcastInvalidateAll("monsters");
+        else if (toolName.includes("campaign_note")) hub.broadcastInvalidateAll("notes");
+        else if (toolName === "patch_campaign" || toolName === "create_campaign") {
+          hub.broadcastInvalidateAll("campaign");
+        } else if (
+          toolName.includes("character") ||
+          toolName === "add_effect" ||
+          toolName === "add_action" ||
+          toolName === "add_equipment" ||
+          toolName === "add_inventory_item" ||
+          toolName === "update_currency"
+        ) {
+          hub.broadcastInvalidateAll("characters");
+        }
+      }
+    }
     return reply.status(200).send(response);
   });
 
@@ -693,6 +720,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (!campaign) {
       return reply.status(404).send({ error: "Campanha não encontrada para este código." });
     }
+    hub.broadcastInvalidateToRoom(campaign.sessionRoomCode, "campaign");
     return { campaign };
   });
 
@@ -725,6 +753,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       }
       return reply.status(403).send({ error: "Apenas o Mestre pode alterar regras da campanha." });
     }
+    hub.broadcastInvalidateToRoom(res.campaign.sessionRoomCode, "campaign");
     return { campaign: res.campaign };
   });
 
@@ -859,6 +888,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       content: parsed.data.content,
       visibility: parsed.data.visibility ?? "private",
     });
+    hub.broadcastInvalidateToRoom(campaign.sessionRoomCode, "notes");
     return reply.status(201).send({ note });
   });
 
@@ -882,6 +912,8 @@ export function buildServer(options: BuildServerOptions = {}) {
       }
       return reply.status(403).send({ error: "Apenas o autor pode editar esta anotação." });
     }
+    const campForNote = campaigns.get(id);
+    if (campForNote) hub.broadcastInvalidateToRoom(campForNote.sessionRoomCode, "notes");
     return { note: res.note };
   });
 
@@ -899,6 +931,8 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (status === "forbidden") {
       return reply.status(403).send({ error: "Apenas o autor pode remover esta anotação." });
     }
+    const campForDelNote = campaigns.get(id);
+    if (campForDelNote) hub.broadcastInvalidateToRoom(campForDelNote.sessionRoomCode, "notes");
     return reply.status(204).send();
   });
 
@@ -926,6 +960,10 @@ export function buildServer(options: BuildServerOptions = {}) {
       classId: parsed.data.classId,
       character: parsed.data.character as unknown as BaseCharacter | undefined,
     });
+    if (character.campaignId) {
+      const camp = campaigns.get(character.campaignId);
+      if (camp) hub.broadcastInvalidateToRoom(camp.sessionRoomCode, "characters");
+    }
     return reply.status(201).send({ character });
   });
 
@@ -946,6 +984,10 @@ export function buildServer(options: BuildServerOptions = {}) {
     );
     if (!updated) {
       return reply.status(404).send({ error: "Personagem não encontrado." });
+    }
+    if (updated.campaignId) {
+      const camp = campaigns.get(updated.campaignId);
+      if (camp) hub.broadcastInvalidateToRoom(camp.sessionRoomCode, "characters");
     }
     return { character: updated };
   });
@@ -990,6 +1032,10 @@ export function buildServer(options: BuildServerOptions = {}) {
     const result = accounts.transferCharacter(user.id, id, targetUser.id, parsed.data.campaignId);
     if ("error" in result) {
       return reply.status(400).send({ error: "Não foi possível transferir a ficha." });
+    }
+    if (effectiveCampaignId) {
+      const camp = campaigns.get(effectiveCampaignId);
+      if (camp) hub.broadcastInvalidateToRoom(camp.sessionRoomCode, "characters");
     }
     return {
       character: result.character,
@@ -1037,6 +1083,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       ...parsed.data,
       effect: parsed.data.effect as never,
     });
+    hub.broadcastInvalidateAll("spells");
     return reply.status(201).send({ spell: created });
   });
 
@@ -1049,6 +1096,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (res === "forbidden") {
       return reply.status(403).send({ error: "Sem permissão para remover esta magia." });
     }
+    hub.broadcastInvalidateAll("spells");
     return reply.status(204).send();
   });
 
@@ -1066,6 +1114,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       return reply.status(400).send({ error: "Dados do monstro inválidos." });
     }
     const created = monstersDb.create(user.username, parsed.data);
+    hub.broadcastInvalidateAll("monsters");
     return reply.status(201).send({ monster: created });
   });
 
@@ -1078,6 +1127,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (res === "forbidden") {
       return reply.status(403).send({ error: "Sem permissão para remover este monstro." });
     }
+    hub.broadcastInvalidateAll("monsters");
     return reply.status(204).send();
   });
 
@@ -1100,6 +1150,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       ...parsed.data,
       effect: parsed.data.effect as never,
     });
+    hub.broadcastInvalidateAll("feats");
     return reply.status(201).send({ feat: created });
   });
 
@@ -1112,6 +1163,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (res === "forbidden") {
       return reply.status(403).send({ error: "Sem permissão para remover este talento." });
     }
+    hub.broadcastInvalidateAll("feats");
     return reply.status(204).send();
   });
 
@@ -1134,6 +1186,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       ...parsed.data,
       traits: parsed.data.traits as never,
     });
+    hub.broadcastInvalidateAll("races");
     return reply.status(201).send({ race: created });
   });
 
@@ -1146,6 +1199,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (res === "forbidden") {
       return reply.status(403).send({ error: "Sem permissão para remover esta raça." });
     }
+    hub.broadcastInvalidateAll("races");
     return reply.status(204).send();
   });
 
@@ -1171,6 +1225,7 @@ export function buildServer(options: BuildServerOptions = {}) {
       rollTables: parsed.data.rollTables as never,
       features: parsed.data.features as never,
     });
+    hub.broadcastInvalidateAll("classes");
     return reply.status(201).send({ classDef: created });
   });
 
@@ -1183,6 +1238,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     if (res === "forbidden") {
       return reply.status(403).send({ error: "Sem permissão para remover esta classe." });
     }
+    hub.broadcastInvalidateAll("classes");
     return reply.status(204).send();
   });
 

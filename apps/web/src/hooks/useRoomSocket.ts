@@ -54,6 +54,7 @@ interface UseRoomSocketOptions {
   onRemoteHpDelta: (characterId: string, current: number, temp: number) => void;
   onFeedEvent: (event: RollFeedEntry) => void;
   onFeedSnapshot: (events: RollFeedEntry[]) => void;
+  onInvalidate?: (scope: string) => void;
 }
 
 function getOrCreateClientId(): string {
@@ -75,6 +76,7 @@ export function useRoomSocket({
   onRemoteHpDelta,
   onFeedEvent,
   onFeedSnapshot,
+  onInvalidate,
 }: UseRoomSocketOptions) {
   const [session, setSession] = useState<RoomSession | null>(null);
   const [status, setStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
@@ -96,12 +98,14 @@ export function useRoomSocket({
     onRemoteHpDelta,
     onFeedEvent,
     onFeedSnapshot,
+    onInvalidate,
   });
   callbacksRef.current = {
     onRemoteCharacterUpdate,
     onRemoteHpDelta,
     onFeedEvent,
     onFeedSnapshot,
+    onInvalidate,
   };
 
   const sendRaw = useCallback((payload: unknown) => {
@@ -198,11 +202,15 @@ export function useRoomSocket({
             | { type: "character_hp_delta"; characterId: string; current: number; temp: number }
             | { type: "combat_updated"; combat: CombatState }
             | { type: "feed_event"; event: RollFeedEntry }
+            | { type: "invalidate"; scope: string }
             | { type: "pong" }
             | { type: "error"; message: string };
 
           switch (msg.type) {
             case "pong":
+              break;
+            case "invalidate":
+              callbacksRef.current.onInvalidate?.(msg.scope);
               break;
             case "room_snapshot":
               setSession((prev) => (prev ? { ...prev, roomName: msg.room.name } : prev));

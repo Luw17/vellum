@@ -184,6 +184,17 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
+export type InvalidateScope =
+  | "notes"
+  | "campaign"
+  | "characters"
+  | "items"
+  | "spells"
+  | "classes"
+  | "races"
+  | "feats"
+  | "monsters";
+
 export type ServerMessage =
   | {
       type: "room_snapshot";
@@ -223,6 +234,10 @@ export type ServerMessage =
   | {
       type: "feed_event";
       event: RoomFeedEvent;
+    }
+  | {
+      type: "invalidate";
+      scope: InvalidateScope;
     }
   | {
       type: "pong";

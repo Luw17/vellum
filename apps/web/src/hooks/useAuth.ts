@@ -201,13 +201,17 @@ export function useAuth() {
     [token, authHeaders],
   );
 
+  const isSavingRef = useRef(false);
+
   const saveCharacterDebounced = useCallback(
     (character: BaseCharacter) => {
       if (!token) return;
       setCharacters((prev) => prev.map((c) => (c.id === character.id ? character : c)));
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      isSavingRef.current = true;
       setSaving(true);
       saveTimerRef.current = setTimeout(async () => {
+        saveTimerRef.current = null;
         try {
           await fetch(`/api/characters/${encodeURIComponent(character.id)}`, {
             method: "PUT",
@@ -215,12 +219,30 @@ export function useAuth() {
             body: JSON.stringify({ character }),
           });
         } finally {
+          isSavingRef.current = false;
           setSaving(false);
         }
       }, 350);
     },
     [token, authHeaders],
   );
+
+  const refreshCharacters = useCallback(async () => {
+    if (!token || isSavingRef.current) return;
+    try {
+      const res = await fetch("/api/characters", { headers: authHeaders(token) });
+      if (!res.ok || isSavingRef.current) return;
+      const data = (await res.json()) as { characters: BaseCharacter[] };
+      if (isSavingRef.current) return;
+      setCharacters(data.characters);
+      setActiveCharacterId((prev) => {
+        if (prev && data.characters.some((c) => c.id === prev)) return prev;
+        return data.characters[0]?.id ?? null;
+      });
+    } catch {
+      // ignore transient network errors on background sync
+    }
+  }, [token, authHeaders]);
 
   const deleteCharacter = useCallback(
     async (characterId: string) => {
@@ -315,6 +337,7 @@ export function useAuth() {
     logout,
     createCharacter,
     saveCharacterDebounced,
+    refreshCharacters,
     deleteCharacter,
     transferCharacter,
     createApiKey,

@@ -31,6 +31,7 @@ import {
 import type { ClassDatabaseStore } from "../classes/store.js";
 import {
   type ClientMessage,
+  type InvalidateScope,
   type ParticipantRole,
   type RoomFeedEvent,
   type RoomParticipant,
@@ -126,6 +127,20 @@ export class RoomHub {
       if (conn.socket.readyState !== undefined && conn.socket.readyState !== 1) continue;
       if (filter && !filter(conn)) continue;
       conn.socket.send(payload);
+    }
+  }
+
+  broadcastInvalidateToRoom(code: string, scope: InvalidateScope): void {
+    this.broadcast(code, { type: "invalidate", scope });
+  }
+
+  broadcastInvalidateAll(scope: InvalidateScope): void {
+    const payload = JSON.stringify({ type: "invalidate", scope } satisfies ServerMessage);
+    for (const map of this.connectionsByRoom.values()) {
+      for (const conn of map.values()) {
+        if (conn.socket.readyState !== undefined && conn.socket.readyState !== 1) continue;
+        conn.socket.send(payload);
+      }
     }
   }
 

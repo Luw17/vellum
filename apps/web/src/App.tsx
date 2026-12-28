@@ -58,7 +58,7 @@ import {
   toggleAttuneItem,
   toggleEquipItem,
 } from "@vellum/core";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountBar } from "./components/AccountBar.js";
 import { BuffsPanel } from "./components/BuffsPanel.js";
 import { CalculatorModal } from "./components/CalculatorModal.js";
@@ -249,12 +249,121 @@ export function App() {
     setFeed(events);
   }, []);
 
+  const lastScopeRefreshRef = useRef<Record<string, number>>({});
+  const refreshScope = useCallback(
+    (scope: string, minIntervalMs = 400) => {
+      const now = Date.now();
+      const last = lastScopeRefreshRef.current[scope] ?? 0;
+      if (now - last < minIntervalMs) return;
+      lastScopeRefreshRef.current[scope] = now;
+
+      switch (scope) {
+        case "notes":
+          void hubData.refreshNotes();
+          break;
+        case "characters":
+          void hubData.refreshCharacters();
+          void auth.refreshCharacters();
+          break;
+        case "campaign":
+          void campaigns.refresh();
+          break;
+        case "items":
+          void itemCatalog.refresh();
+          break;
+        case "spells":
+          void spellCatalog.refresh();
+          break;
+        case "classes":
+          void classCatalog.refresh();
+          break;
+        case "races":
+          void raceCatalog.refresh();
+          break;
+        case "feats":
+          void featCatalog.refresh();
+          break;
+        case "monsters":
+          void monsterCatalog.refresh();
+          break;
+      }
+    },
+    [
+      hubData.refreshNotes,
+      hubData.refreshCharacters,
+      auth.refreshCharacters,
+      campaigns.refresh,
+      itemCatalog.refresh,
+      spellCatalog.refresh,
+      classCatalog.refresh,
+      raceCatalog.refresh,
+      featCatalog.refresh,
+      monsterCatalog.refresh,
+    ],
+  );
+
+  const handleRoomInvalidate = useCallback(
+    (scope: string) => {
+      refreshScope(scope, 400);
+    },
+    [refreshScope],
+  );
+
+  const refreshActiveTabScopes = useCallback(
+    (minIntervalMs: number) => {
+      if (!auth.token) return;
+      switch (activeTab) {
+        case "table":
+          refreshScope("notes", minIntervalMs);
+          refreshScope("characters", minIntervalMs);
+          refreshScope("campaign", minIntervalMs);
+          break;
+        case "equipment":
+          refreshScope("items", minIntervalMs);
+          break;
+        case "spells":
+          refreshScope("spells", minIntervalMs);
+          break;
+        case "collections":
+          refreshScope("classes", minIntervalMs);
+          refreshScope("spells", minIntervalMs);
+          break;
+        case "gm":
+          refreshScope("monsters", minIntervalMs);
+          refreshScope("campaign", minIntervalMs);
+          break;
+        case "sheet":
+          if (sheetSubTab === "classes") refreshScope("classes", minIntervalMs);
+          else if (sheetSubTab === "race") refreshScope("races", minIntervalMs);
+          else if (sheetSubTab === "feats") refreshScope("feats", minIntervalMs);
+          else refreshScope("campaign", minIntervalMs);
+          break;
+      }
+    },
+    [auth.token, activeTab, sheetSubTab, refreshScope],
+  );
+
+  useEffect(() => {
+    refreshActiveTabScopes(5_000);
+  }, [refreshActiveTabScopes]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        refreshActiveTabScopes(5_000);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [refreshActiveTabScopes]);
+
   const room = useRoomSocket({
     character,
     onRemoteCharacterUpdate: handleRemoteCharacterUpdate,
     onRemoteHpDelta: handleRemoteHpDelta,
     onFeedEvent: handleRoomFeedEvent,
     onFeedSnapshot: handleRoomFeedSnapshot,
+    onInvalidate: handleRoomInvalidate,
   });
 
   const isGmInSession = room.isConnected ? room.session?.role === "gm" : isCampaignGm;
